@@ -41,6 +41,10 @@ cargo install --force protoc-gen-prost actr-framework-protoc-codegen actr-cli
 
 The `start.sh` scripts run a preflight check and will auto-install/update these tools to the latest version before running code generation.
 
+The [Responses service](responses-demo/README.md) supports linked execution
+and signed native `.actr` packages. Run `cargo run -p actr-responses-demo -- --verify`
+for the mock protocol regression.
+
 ## Usage
 
 Run workspace commands from the repository root. Examples:

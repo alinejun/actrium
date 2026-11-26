@@ -1,0 +1,47 @@
+[package]
+name = "actr-responses-demo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "actr-responses-demo"
+path = "src/main.rs"
+required-features = ["host"]
+
+[features]
+default = ["host"]
+host = ["dep:actr-config", "dep:actr-hyper", "actr-hyper/dynclib-engine", "dep:actr-mock-loran", "dep:tempfile", "dep:tracing-subscriber"]
+cdylib = ["actr-framework/cdylib"]
+
+[dependencies]
+actr-config = { workspace = true, optional = true }
+actr-framework = { workspace = true }
+actr-hyper = { workspace = true, optional = true }
+actr-mock-loran = { path = "../../../../crates/actr-mock-loran", optional = true }
+actr-protocol = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+base64 = "0.22"
+bytes = { workspace = true }
+prost = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "stream"] }
+scraper = "0.24"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = { version = "3.23", optional = true }
+tokio = { workspace = true }
+tokio-util = { version = "0.7", features = ["rt"] }
+toml = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, optional = true }
+url = { workspace = true }
+uuid = { version = "1.18", features = ["v4"] }
+
+[lints.rust]
+# The shared entry macro also contains a browser-only branch.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("web"))'] }

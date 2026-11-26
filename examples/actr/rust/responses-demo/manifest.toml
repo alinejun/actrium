@@ -1,0 +1,11 @@
+edition = 1
+exports = ["proto/responses.proto"]
+
+[package]
+name = "ResponsesService"
+publisher = "console-dev.askaway.chat"
+version = "1.0.0"
+description = "Actr Responses chat and attachment service"
+
+[binary]
+path = "dist/.workload/responses_service.cdylib"

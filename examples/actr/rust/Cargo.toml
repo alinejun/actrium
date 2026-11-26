@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "responses-demo",
     "data-stream/receiver",
     "data-stream/sender",
     "media-relay/common",

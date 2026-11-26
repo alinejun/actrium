@@ -1,0 +1,443 @@
+syntax = "proto3";
+
+package actrium.responses.v1;
+
+// 用 RPC 启动生成、上传和取消。回复事件和文件字节走 Actr DataStream。
+service ResponsesService {
+  // 接收本轮输入，确认后通过客户端指定的数据流发送回复。
+  rpc CreateResponse(CreateResponseRequest) returns (CreateResponseResponse);
+  // 停止正在生成的回复或正在接收的文件。
+  rpc CancelStream(CancelStreamRequest) returns (CancelStreamResponse);
+  // 告诉服务端要传哪份文件，并为它分配接收数据流。
+  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
+  // 文件分片到齐后返回可引用的文件 ID。还有分片在途时返回 upload_pending，可再次调用。
+  rpc FinishUpload(FinishUploadRequest) returns (FinishUploadResponse);
+}
+
+message CreateResponseRequest {
+  // 客户端生成新的流 ID，先注册接收回调，再调用 CreateResponse。
+  string receive_stream_id = 1;
+  // 按时间顺序传历史和本轮输入。收到压缩项时，用它替换指定的旧历史，再带回本轮的其他输出。
+  repeated Item input = 2;
+  // 给模型的全局提示，例如用简体中文回答。
+  optional string instructions = 3;
+  // 思考强度。省略时由服务端选择默认值。
+  ReasoningOptions reasoning = 4;
+  // 本轮允许使用的工具。
+  repeated Tool tools = 5;
+  // 会话还没有标题时传 true，请求服务端在结束事件里带上标题。
+  bool generate_title = 6;
+  // 传入时启用自动压缩，由服务端决定何时压缩以及保留哪些历史。
+  ContextManagement context_management = 7;
+}
+
+message ContextManagement {
+  // 模型输入达到此 Token 数时触发压缩。省略时由服务端按模型设定。
+  optional uint64 compact_threshold = 1;
+}
+
+message CreateResponseResponse {
+  // 返回已建立的回复数据流，或者建立数据流前出现的错误。
+  oneof outcome {
+    // 数据流 ID 和本次回复 ID。
+    ResponseStream stream = 1;
+    // 生成前的校验错误。
+    ApiError error = 2;
+  }
+}
+
+message ResponseStream {
+  // 回传请求里的接收数据流 ID。
+  string stream_id = 1;
+  // 服务端为这一次回复分配的 ID。
+  string response_id = 2;
+}
+
+message CancelStreamRequest {
+  // 要取消的回复或上传数据流 ID，由发起该数据流的客户端填写。
+  string stream_id = 1;
+}
+
+message CancelStreamResponse {
+  // 成功取消正在进行的操作时为 true。
+  bool cancelled = 1;
+}
+
+// 一条历史记录或一项回复，包括消息、思考摘要、工具调用和压缩后的上下文。
+message Item {
+  // 服务端分配的项目 ID。客户端新建用户消息时可留空。
+  string id = 1;
+  // 该项目的生成状态。要续写时，可传入最后一项未完成的助手消息。
+  Status status = 2;
+  oneof kind {
+    // 用户、助手、系统或应用开发者发出的消息。
+    ResponseMessage message = 3;
+    // 单独显示的思考摘要。
+    ReasoningItem reasoning = 4;
+    // 搜索网页、打开网页或在网页内查找的记录。
+    WebSearchCall web_search_call = 5;
+    // 服务端完成压缩后返回的上下文，客户端可带回下轮 input。
+    CompactionItem compaction = 6;
+  }
+}
+
+message CompactionItem {
+  // 服务端生成的压缩结果，客户端原样保存并在续聊时带回。
+  bytes context = 1;
+
+  // 作为输出时，表示本项替换这次请求 input 开头的多少个 Item。
+  uint32 replaced_input_count = 2;
+}
+
+message ResponseMessage {
+  // 谁发出的消息。
+  Role role = 1;
+  // 同一条消息里的内容，保持原来的顺序。
+  repeated ContentPart content = 2;
+  // 用户发出这条消息时的环境信息，可省略。
+  UserContext user_context = 3;
+}
+
+enum Role {
+  // 未指定角色。
+  ROLE_UNSPECIFIED = 0;
+  // 用户的文字或附件。
+  ROLE_USER = 1;
+  // 模型此前返回的回答。
+  ROLE_ASSISTANT = 2;
+  // 系统提示。
+  ROLE_SYSTEM = 3;
+  // 应用开发者提供的说明。
+  ROLE_DEVELOPER = 4;
+}
+
+message ContentPart {
+  oneof part {
+    // 客户端发给模型的文字。
+    string input_text = 1;
+    // 在本条消息里引用已上传的图片。
+    FileReference input_image = 2;
+    // 在本条消息里引用已上传的文档。
+    FileReference input_file = 3;
+    // 模型回答的文字和对应的引用。
+    OutputText output_text = 4;
+    // 模型拒答时展示给用户的文字。
+    string refusal = 5;
+  }
+}
+
+message FileReference {
+  // FinishUpload 返回的文件 ID，由 Actr 服务端分配。
+  string file_id = 1;
+}
+
+message UserContext {
+  // 用户当地日期，格式为 YYYY-MM-DD。
+  string date = 1;
+  // 用户当地的星期，用界面选中的语言填写。
+  string weekday = 2;
+  // 用户选择的所在地，可省略。
+  optional string location = 3;
+  // 用户选中的语言名称。
+  string language = 4;
+}
+
+message OutputText {
+  // 本段回答的文字。
+  string text = 1;
+  // 指向本段回答里引用到的网页。
+  repeated UrlCitation annotations = 2;
+}
+
+message UrlCitation {
+  // 打开引用时访问的网页地址。
+  string url = 1;
+  // 用于展示的网页标题。
+  optional string title = 2;
+  // 引用在本段文字中的起始字符位置，从 0 开始。
+  uint32 start_index = 3;
+  // 引用结束后的第一个字符位置。
+  uint32 end_index = 4;
+}
+
+message ReasoningOptions {
+  // 客户端选择的思考强度。
+  ReasoningEffort effort = 1;
+}
+
+enum ReasoningEffort {
+  // 由服务端决定。
+  REASONING_EFFORT_UNSPECIFIED = 0;
+  // 不请求思考摘要。
+  REASONING_EFFORT_NONE = 1;
+  // 较低的思考强度。
+  REASONING_EFFORT_LOW = 2;
+  // 中等的思考强度。
+  REASONING_EFFORT_MEDIUM = 3;
+  // 较高的思考强度。
+  REASONING_EFFORT_HIGH = 4;
+}
+
+message ReasoningItem {
+  // 按顺序显示的思考摘要段落。
+  repeated string summary = 1;
+}
+
+enum Tool {
+  // 未指定工具。
+  TOOL_UNSPECIFIED = 0;
+  // 按模型提议的搜索词查找网页。
+  TOOL_WEB_SEARCH = 1;
+  // 允许读取用户消息中出现的网页链接。
+  TOOL_READ_WEB_PAGE = 2;
+}
+
+message WebSearchCall {
+  oneof action {
+    // 发起一次网页搜索，包含搜索词和返回的来源。
+    SearchAction search = 1;
+    // 打开网页，包含网页地址和可用于后续对话的网页 ID。
+    OpenPageAction open_page = 2;
+    // 在网页内查找文字。
+    FindInPageAction find_in_page = 3;
+  }
+  // 界面用它区分搜索或读取网页的用途。深度搜索中的打开网页和查找文字
+  // 沿用本次搜索的类别，具体操作由 action 表示。
+  WebSearchCategory category = 4;
+}
+
+enum WebSearchCategory {
+  // 服务端未提供类别时使用。
+  WEB_SEARCH_CATEGORY_UNSPECIFIED = 0;
+  // 用搜索词查找相关网页。
+  WEB_SEARCH_CATEGORY_WEB = 1;
+  // 用搜索词查找相关图片。
+  WEB_SEARCH_CATEGORY_IMAGE = 2;
+  // 模型在思考过程中搜索网页，可继续打开网页或在页面内查找文字。
+  WEB_SEARCH_CATEGORY_DEEP_WEB = 3;
+  // 模型在思考过程中搜索图片。
+  WEB_SEARCH_CATEGORY_DEEP_IMAGE = 4;
+  // 读取用户消息中给出的网页链接。
+  WEB_SEARCH_CATEGORY_PAGE_READ = 5;
+}
+
+message SearchAction {
+  // 本次使用的搜索词。
+  repeated string queries = 1;
+  // 搜索到的网页来源。
+  repeated WebSource sources = 2;
+}
+
+message WebSource {
+  // 搜索结果的网页地址。
+  string url = 1;
+  // 网页标题。未提供时可省略。
+  optional string title = 2;
+  // 页面摘要。未提供时可省略。
+  optional string snippet = 3;
+  // 来源站点的名称，用于在搜索结果卡片上显示。未提供时可省略。
+  optional string site_name = 4;
+  // 来源站点图标的 URL。没有可用图标时可省略。
+  optional string site_icon = 5;
+}
+
+message OpenPageAction {
+  // 读取的网页地址。
+  string url = 1;
+  // 服务端保存网页内容后分配的 ID。下一轮可随该项目一并回传。
+  optional string page_id = 2;
+  // 网页标题。未提供时可省略。
+  optional string title = 3;
+}
+
+message FindInPageAction {
+  // 要查找的网页地址。
+  string url = 1;
+  // 要在网页里找到的文字或匹配模式。
+  string pattern = 2;
+}
+
+enum Status {
+  // 客户端输入中还没有生成状态。
+  STATUS_UNSPECIFIED = 0;
+  // 正在生成。
+  STATUS_IN_PROGRESS = 1;
+  // 生成完成。
+  STATUS_COMPLETED = 2;
+  // 已结束并保留部分内容。
+  STATUS_INCOMPLETE = 3;
+  // 生成失败。
+  STATUS_FAILED = 4;
+}
+
+message Response {
+  // 与 CreateResponse 返回的 response_id 对应。
+  string id = 1;
+  // 本次回复的状态。
+  Status status = 2;
+  // 按顺序保存的全部输出项目。
+  repeated Item output = 3;
+  // 服务端生成的会话标题，可省略。
+  optional string title = 4;
+  // 本轮结束时统计的输入和输出 Token 数。
+  Usage usage = 5;
+  // 回复失败时的错误。
+  ApiError error = 6;
+  // 回复未能完整生成时的原因。
+  IncompleteReason incomplete_reason = 7;
+}
+
+message Usage {
+  // 输入的 Token 数。
+  uint64 input_tokens = 1;
+  // 输出的 Token 数。
+  uint64 output_tokens = 2;
+}
+
+enum IncompleteReason {
+  // 未提供原因。
+  INCOMPLETE_REASON_UNSPECIFIED = 0;
+  // 到达输出长度上限。
+  INCOMPLETE_REASON_MAX_OUTPUT_TOKENS = 1;
+}
+
+// 每个 DataChunk 的 payload 放一条事件。使用 DataChunk.sequence 检查接收顺序。
+message ResponseStreamFrame {
+  oneof event {
+    // 本轮回复开始，output 暂时为空。
+    Response response_created = 1;
+    // 新增一项输出，例如思考摘要、搜索或助手消息。
+    OutputItemEvent output_item_added = 2;
+    // 在某条助手消息中新增一段内容。
+    ContentPartEvent content_part_added = 3;
+    // 给一段回答追加文字。
+    TextDelta output_text_delta = 4;
+    // 给一段回答增加网页引用。
+    AnnotationAdded output_text_annotation_added = 5;
+    // 给思考摘要的一段追加文字。
+    ReasoningSummaryDelta reasoning_summary_text_delta = 6;
+    // 给一段拒答内容追加文字。
+    TextDelta refusal_delta = 7;
+    // 这一段内容生成完毕，带上完整内容。
+    ContentPartEvent content_part_done = 8;
+    // 这一项输出生成完毕，带上完整项目。压缩项完成后也通过此事件返回。
+    OutputItemEvent output_item_done = 9;
+    // 回复正常结束，带上可保存的完整输出。
+    Response response_completed = 10;
+    // 回复在达到限制时结束，带上已生成的内容。
+    Response response_incomplete = 11;
+    // 回复生成失败，带上错误。
+    Response response_failed = 12;
+  }
+}
+
+message OutputItemEvent {
+  // 该项目在 Response.output 里的位置，从 0 开始。
+  uint32 output_index = 1;
+  // 新增时携带初始值，结束时携带完整值。
+  Item item = 2;
+}
+
+message ContentPartEvent {
+  // 内容所属项目的 ID。
+  string item_id = 1;
+  // 项目在 Response.output 里的位置，从 0 开始。
+  uint32 output_index = 2;
+  // 内容在该消息里的位置，从 0 开始。
+  uint32 content_index = 3;
+  // 新增时携带初始内容，结束时携带完整内容。
+  ContentPart part = 4;
+}
+
+message TextDelta {
+  // 内容所属项目的 ID。
+  string item_id = 1;
+  // 项目在 Response.output 里的位置。
+  uint32 output_index = 2;
+  // 要追加文字的段落在该消息里的位置。
+  uint32 content_index = 3;
+  // 追加的文字。
+  string delta = 4;
+}
+
+message AnnotationAdded {
+  // 引用所属项目的 ID。
+  string item_id = 1;
+  // 项目在 Response.output 里的位置。
+  uint32 output_index = 2;
+  // 被引用标记所在的段落位置。
+  uint32 content_index = 3;
+  // 这条引用在该段引用列表中的位置，从 0 开始。
+  uint32 annotation_index = 4;
+  // 新增的网页引用。
+  UrlCitation annotation = 5;
+}
+
+message ReasoningSummaryDelta {
+  // 思考摘要项目的 ID。
+  string item_id = 1;
+  // 项目在 Response.output 里的位置。
+  uint32 output_index = 2;
+  // 摘要段落的位置，从 0 开始。
+  uint32 summary_index = 3;
+  // 要追加到该段摘要的文字。
+  string delta = 4;
+}
+
+message ApiError {
+  // 客户端用来区分错误类型的代码。
+  string code = 1;
+  // 可展示给用户的错误描述。
+  string message = 2;
+}
+
+enum FilePurpose {
+  // 服务端按媒体类型选择默认处理方式。
+  FILE_PURPOSE_UNSPECIFIED = 0;
+  // 按图文版面处理文档。
+  FILE_PURPOSE_DOCUMENT_LAYOUT = 1;
+  // 作为普通附件接收。
+  FILE_PURPOSE_GENERAL_ATTACHMENT = 2;
+}
+
+message BeginUploadRequest {
+  // 原文件名，包含扩展名。
+  string filename = 1;
+  // 文件媒体类型，比如 image/png。
+  string media_type = 2;
+  // 文件的总字节数。
+  uint64 size_bytes = 3;
+  // 服务端接收后的处理方式。
+  FilePurpose purpose = 4;
+}
+
+message BeginUploadResponse {
+  // 返回上传数据流，或者返回分配数据流时的错误。
+  oneof outcome {
+    // 文件分片发往这个数据流。
+    UploadStream stream = 1;
+    // 文件信息不合法或无法分配数据流时的错误。
+    ApiError error = 2;
+  }
+}
+
+message UploadStream {
+  // 服务端已注册的接收数据流 ID。客户端按这个 ID 发送文件分片。
+  string stream_id = 1;
+  // 每片固定的字节数，最后一片可以更短。DataChunk.sequence 从 1 开始。
+  uint32 chunk_size_bytes = 2;
+}
+
+message FinishUploadRequest {
+  // BeginUpload 返回的上传数据流 ID。
+  string stream_id = 1;
+}
+
+message FinishUploadResponse {
+  oneof outcome {
+    // 文件接收和处理完成后的 ID。
+    string file_id = 1;
+    // 接收或处理文件失败时的错误。
+    ApiError error = 2;
+  }
+}

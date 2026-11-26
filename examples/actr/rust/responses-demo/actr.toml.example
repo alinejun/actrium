@@ -1,0 +1,26 @@
+edition = 1
+
+[package]
+path = "responses-service.actr"
+
+[signaling]
+url = "ws://127.0.0.1:8081/signaling/ws"
+
+[issuer_endpoint]
+url = "http://127.0.0.1:8081/issuer"
+
+[deployment]
+realm = "responses-demo@example.com"
+
+[discovery]
+visible = true
+
+[[trust]]
+kind = "static"
+pubkey_file = "public-key.json"
+
+[model]
+base_url = "https://token.huanqiu-ltd.com/v1"
+name = "deepseek/deepseek-flash-latest"
+api_key_env = "RESPONSES_MODEL_API_KEY"
+compact_threshold = 8000
