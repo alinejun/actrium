@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Actrium 名词解释</title>
+<title>Actrium 名词梳理</title>
 <style>
   :root{
     --bg:#f7f9fc; --panel:#fff; --ink:#1f2937; --muted:#64748b;
@@ -19,15 +19,6 @@
   header{text-align:center;margin-bottom:24px}
   h1{font-size:26px;letter-spacing:.02em;color:#1e3a5f;margin:0 0 8px;font-weight:750}
   header p{font-size:13px;color:var(--muted);margin:0}
-
-  .tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);margin:0 0 20px;padding:0 2px}
-  .tab-button{appearance:none;border:1px solid var(--line);border-bottom:2px solid transparent;border-radius:9px 9px 0 0;background:#fff;color:#475569;padding:10px 16px;font:inherit;font-size:13px;cursor:pointer}
-  .tab-button[aria-selected="true"]{color:#1e3a5f;font-weight:750;border-bottom-color:var(--blue);background:#eef5ff}
-  .tab-panel[hidden]{display:none}
-  .term-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-  .module-heading{font-size:16px;color:#1e3a5f;margin:0 0 14px}
-  .privacy-intro{margin:0 0 16px;padding:14px 16px;border:1px solid #cbd8e8;border-radius:10px;background:#f1f6fc;font-size:13px;line-height:1.75;color:#334155}
-  @media(max-width:700px){.term-grid{grid-template-columns:1fr}}
   .layout{display:grid;grid-template-columns:minmax(280px, .78fr) minmax(620px, 1.55fr);gap:22px;align-items:stretch}
   .glossary{display:flex;flex-direction:column;gap:11px}
   .glossary-head{font-size:15px;font-weight:750;color:#1e3a5f;margin:0 0 2px}
@@ -69,33 +60,79 @@
 <body>
 <main class="page">
   <header>
-    <h1>Actrium 名词解释</h1>
-    <p>Actrium 项目术语与功能模块</p>
+    <h1>Actrium 名词梳理</h1>
+    <p>Actr Publisher、Application Publisher、Actr Package、Application Template、Application 与平台服务的关系</p>
   </header>
-  <nav class="tabs" role="tablist" aria-label="Actrium 名词模块">
-    <button class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="tab-app">应用架构</button>
-    <button class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="tab-actr">Actr 体系</button>
-    <button class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="tab-identity">身份与权限</button>
-    <button class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="tab-network">网络与平台基础设施</button>
-    <button class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="tab-privacy">隐私与可信计算</button>
-  </nav>
-  <section class="tab-panel" id="tab-app" role="tabpanel">
-    <h2 class="module-heading">应用架构</h2>
   <div class="summary relationship-summary">
-    <b>整体关系：</b>Actr Publisher 发布 Actr Package → Application Publisher 将所需的 Actr Package 组合成 Application Template → Application Publisher 使用已有模板，或直接选择 Actr Service，创建 Application；直接选择的服务组合可以保存为模板 → Application 对应一个 Realm；Actr Service Provider 提供并管理 Actr Service；AFP 承载多个 Realm 并提供平台服务。
+    <b>整体关系：</b>Actr Publisher 发布 Actr Package → Application Publisher 将所需的 Actr Package 组合成 Application Template → Application Publisher 使用已有模板，或直接选择 Actr（Front / Service）组合创建 Application；直接选择的组合可以保存为模板 → Application 由一个或多个 Actr 组成，并对应一个 Realm；Actr Service Provider 提供并管理 Actr Service；AFP 承载多个 Realm 并提供平台服务。
   </div>
 
   <section class="layout">
-    <aside class="glossary" aria-label="应用架构名词"><h2 class="glossary-head">名词定义</h2><article class="definition" style="--accent:var(--blue)">
+    <aside class="glossary" aria-label="名词定义">
+      <h2 class="glossary-head">名词定义</h2>
+      <article class="definition" style="--accent:var(--blue)">
+        <h2><span class="num">1</span> Actr Type / Actr 类型</h2>
+        <p>ActrType 由 <code>publisher</code>、<code>name</code>、<code>version</code> 三个必填字段组成，用于标识 .actr 包所对应的 actr 类型及其具体发布版本。</p>
+      </article>
+      <article class="definition" style="--accent:var(--purple)">
+        <h2><span class="num">2</span> Actr Package / Actr 程序包</h2>
+        <p>可独立分发和验证的 actr 程序包，包含 Manifest、签名、Workload，以及相关契约和依赖信息。</p>
+      </article>
+      <article class="definition" style="--accent:var(--purple)">
+        <h2><span class="num">3</span> Actr</h2>
+        <p>通过 Actr Package 启动的一个独立运行实体。每个 Actr 拥有独立的 ActrId、运行状态和实例数据。同一个 Actr Package 可以启动多个 Actr。</p>
+      </article>
+      <article class="definition" style="--accent:var(--amber)">
+        <h2><span class="num">4</span> Actr Publisher / Actr 发布方</h2>
+        <p>发布 Actr Package 的一方，使用域名标识，并维护 Actr Package 的签名密钥、版本和撤销信息。</p>
+      </article>
+      <article class="definition" style="--accent:var(--blue)">
         <h2><span class="num">5</span> Application Template / 应用模板</h2>
         <p>由一个或多个 Actr Package 及相关服务选择信息组成，用于描述应用所需的程序包和服务组合。Application Publisher 可以创建和维护模板；创建 Application 时直接选择的服务组合，也可以保存为模板。</p>
-      </article><article class="definition" style="--accent:var(--amber)">
+      </article>
+      <article class="definition" style="--accent:var(--amber)">
         <h2><span class="num">6</span> Application Publisher / 应用发布方</h2>
-        <p>负责创建和维护 Application Template，并创建 Application。创建 Application 时，可以使用已有模板，也可以直接选择所需的 Actr Service 组合。</p>
-      </article><article class="definition" style="--accent:var(--green)">
+        <p>负责创建和维护 Application Template，并创建 Application。创建 Application 时，可以使用已有模板，也可以直接选择所需的 Actr（Front / Service）组合。</p>
+      </article>
+      <article class="definition" style="--accent:var(--purple)">
+        <h2><span class="num">7</span> Actr Service Provider / Actr 服务提供方</h2>
+        <p>负责 Actr 服务的部署、启动和运行管理，并向应用提供可选择、可使用的 Actr 服务实例。每个 Actr Service 实例只能被一个 Application 使用。</p>
+      </article>
+      <article class="definition" style="--accent:var(--green)">
         <h2><span class="num">8</span> Application / 应用</h2>
-        <p>Application 可以基于已有的 Application Template 创建，也可以直接选择 Actr Service 组合创建。无论采用哪种方式，创建时都需要选择所需的 Actr Service；直接选择的服务组合也可以保存为 Application Template。每个 Application 都有自己的 Realm、Service 和业务数据。</p>
-      </article></aside>
+        <p>Application 由一个或多个 Actr 组成。Application 可以基于已有的 Application Template 创建，也可以直接选择 Actr（Front / Service）组合创建；无论采用哪种方式，创建时都需要选择所需的 Actr（Front / Service）组合。直接选择的组合也可以保存为 Application Template。每个 Application 都有自己的 Realm、Service 和业务数据。</p>
+      </article>
+      <article class="definition" style="--accent:var(--green)">
+        <h2><span class="num">9</span> Realm</h2>
+        <p>Realm 是 Actrium 内部用于划分 Actr 网络中身份与信任治理边界的概念；上层业务使用 Application 表达应用。一个 Application 对应一个 Realm。</p>
+      </article>
+      <article class="definition" style="--accent:var(--green)">
+        <h2><span class="num">10</span> Realm Member / Realm 成员</h2>
+        <p>Realm 用来记录加入该应用的成员及其角色。每个成员都有唯一的 <code>member_id</code>，角色分为 Owner、Editor 和 Viewer。</p>
+        <p><b>Owner：</b>每个 Realm 只有一位，负责管理 Realm 成员，同时拥有应用内的 Owner 角色。</p>
+        <p><b>Editor / Viewer：</b>分别是编辑者和查看者，具体应用权限由应用决定。</p>
+      </article>
+      <article class="definition" style="--accent:var(--blue)">
+        <h2><span class="num">11</span> Issuer / 身份签发</h2>
+        <p>提供身份签发能力，为 Actr 网络中的身份和凭证提供签发服务。</p>
+      </article>
+      <article class="definition" style="--accent:var(--purple)">
+        <h2><span class="num">12</span> Signaling / 信令服务</h2>
+        <p>提供信令服务，支持 Actr 节点之间的连接协商与信令交互。</p>
+      </article>
+      <article class="definition" style="--accent:var(--slate)">
+        <h2><span class="num">13</span> STUN / TURN / Relay / 网络服务</h2>
+        <p>提供网络地址探测、NAT 穿透辅助、中继和数据转发等网络能力。</p>
+      </article>
+      <article class="definition" style="--accent:var(--purple)">
+        <h2><span class="num">14</span> Verifier（名称待定）</h2>
+        <p>负责验证 TEE 提供的远程证明（Remote Attestation），确认运行环境的可信性以及代码是否被篡改。</p>
+      </article>
+      <article class="definition" style="--accent:var(--amber)">
+        <h2><span class="num">15</span> AFP / Actr Facility Provider</h2>
+        <p>Actr 生态中承担平台职责的提供方或运营方，提供应用的创建与管理、Issuer、Signaling、ICE 等平台能力，并承载多个 Realm。</p>
+      </article>
+    </aside>
 
     <section class="diagram" aria-label="整体架构关系图">
       <div class="diagram-title">
@@ -105,7 +142,7 @@
 
       <svg viewBox="0 0 900 750" role="img" aria-labelledby="svgtitle svgdesc">
         <title id="svgtitle">Actrium 整体架构关系图</title>
-        <desc id="svgdesc">Actr Publisher 发布 Actr Package；Application Publisher 将 Actr Package 组合成 Application Template，并可基于模板或直接选择 Actr Service 创建 Application；直接选择的服务组合可保存为模板；每个 Actr Service 实例只能被一个 Application 使用；Application 与 Realm 一一对应；AFP 承载多个 Realm并提供平台服务。</desc>
+        <desc id="svgdesc">Actr Publisher 发布 Actr Package；Application Publisher 将 Actr Package 组合成 Application Template，并可基于模板或直接选择 Actr（Front / Service）组合创建 Application；直接选择的组合可保存为模板；每个 Actr Service 实例只能被一个 Application 使用；Application 由一个或多个 Actr 组成，并与 Realm 一一对应；AFP 承载多个 Realm并提供平台服务。</desc>
         <defs>
           <marker id="arrGreen" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#168a70"/></marker>
           <marker id="arrAmber" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c98216"/></marker>
@@ -133,8 +170,8 @@
         <path d="M292 190 L292 218" stroke="#168a70" stroke-width="2" fill="none" marker-end="url(#arrGreen)"/>
         <rect x="65" y="220" width="485" height="82" rx="10" fill="#fff6e8" stroke="#c98216" stroke-width="1.6"/>
         <text x="84" y="244" font-size="12" font-weight="700" fill="#c98216">Application 创建配置</text>
-        <text x="84" y="266" font-size="10.5" fill="#334155">方式一：选择已有模板，并选择所需 Actr Service</text>
-        <text x="84" y="285" font-size="10.5" fill="#334155">方式二：直接选择 Actr Service 组合创建；可保存为模板</text>
+        <text x="84" y="266" font-size="10.5" fill="#334155">方式一：选择已有模板，并选择所需 Actr（Front / Service）组合</text>
+        <text x="84" y="285" font-size="10.5" fill="#334155">方式二：直接选择 Actr（Front / Service）组合创建；可保存为模板</text>
         <path d="M292 302 L292 335" stroke="#168a70" stroke-width="2" fill="none" marker-end="url(#arrGreen)"/>
         <path d="M550 585 L578 585 L578 276 L550 276" stroke="#c98216" stroke-width="1.8" fill="none" stroke-dasharray="5 4" marker-end="url(#arrAmber)"/>
         <rect x="557" y="408" width="18" height="150" rx="4" fill="#fff"/>
@@ -216,88 +253,15 @@
         <path d="M660 465 L660 478 M738 465 L738 478 M816 465 L816 478" stroke="#c98216" stroke-width="1.5" fill="none" marker-end="url(#arrAmber)"/>
 
         <text x="65" y="665" font-size="11" font-weight="700" fill="#1e3a5f">关系说明</text>
-        <text x="65" y="686" font-size="9.5" fill="#334155">Application Publisher 将 Actr Package 组合成 Application Template；创建 Application 时，可使用已有模板，也可直接选择 Actr Service 组合。直接选择的组合可保存为模板。</text>
+        <text x="65" y="686" font-size="9.5" fill="#334155">Application Publisher 将 Actr Package 组合成 Application Template；创建 Application 时，可使用已有模板，也可直接选择 Actr（Front / Service）组合。直接选择的组合可保存为模板。</text>
         <text x="65" y="705" font-size="9.5" fill="#334155">Actr Service Provider 提供可选服务实例，每个实例仅供一个 Application 使用；Application 对应一个 Realm；AFP 承载多个 Realm。</text>
       </svg>
       <div class="summary">
-        <b>读图顺序：</b> Actr Publisher 发布 Actr Package → Application Publisher 将 Actr Package 组合成 Application Template → 使用已有模板并选择所需 Actr Service，或直接选择 Actr Service 组合创建 Application；直接选择的组合可保存为模板 → Application 对应一个 Realm → AFP 承载多个 Realm并提供平台服务。
+        <b>读图顺序：</b> Actr Publisher 发布 Actr Package → Application Publisher 将 Actr Package 组合成 Application Template → 使用已有模板并选择所需 Actr（Front / Service）组合，或直接选择 Actr（Front / Service）组合创建 Application；直接选择的组合可保存为模板 → Application 对应一个 Realm → AFP 承载多个 Realm并提供平台服务。
       </div>
     </section>
   </section>
-
-  </section>
-  <section class="tab-panel" id="tab-actr" role="tabpanel" hidden>
-    <h2 class="module-heading">Actr 体系</h2>
-    <div class="term-grid"><article class="definition" style="--accent:var(--blue)">
-        <h2><span class="num">1</span> Actr Type / Actr 类型</h2>
-        <p>ActrType 由 <code>publisher</code>、<code>name</code>、<code>version</code> 三个必填字段组成，用于标识 .actr 包所对应的 actr 类型及其具体发布版本。</p>
-      </article><article class="definition" style="--accent:var(--purple)">
-        <h2><span class="num">2</span> Actr Package / Actr 程序包</h2>
-        <p>可独立分发和验证的 actr 程序包，包含 Manifest、签名、Workload，以及相关契约和依赖信息。</p>
-      </article><article class="definition" style="--accent:var(--purple)">
-        <h2><span class="num">3</span> Actr</h2>
-        <p>通过 Actr Package 启动的一个独立运行实体。每个 Actr 拥有独立的 ActrId、运行状态和实例数据。同一个 Actr Package 可以启动多个 Actr。</p>
-      </article><article class="definition" style="--accent:var(--amber)">
-        <h2><span class="num">4</span> Actr Publisher / Actr 发布方</h2>
-        <p>发布 Actr Package 的一方，使用域名标识，并维护 Actr Package 的签名密钥、版本和撤销信息。</p>
-      </article></div>
-  </section>
-  <section class="tab-panel" id="tab-identity" role="tabpanel" hidden>
-    <h2 class="module-heading">身份与权限</h2>
-    <div class="term-grid"><article class="definition" style="--accent:var(--green)">
-        <h2><span class="num">9</span> Realm</h2>
-        <p>Realm 是 Actrium 内部用于划分 Actr 网络中身份与信任治理边界的概念；上层业务使用 Application 表达应用。一个 Application 对应一个 Realm。</p>
-      </article><article class="definition" style="--accent:var(--green)">
-        <h2><span class="num">10</span> Realm Member / Realm 成员</h2>
-        <p>Realm 用来记录加入该应用的成员及其角色。每个成员都有唯一的 <code>member_id</code>，角色分为 Owner、Editor 和 Viewer。</p>
-        <p><b>Owner：</b>每个 Realm 只有一位，负责管理 Realm 成员，同时拥有应用内的 Owner 角色。</p>
-        <p><b>Editor / Viewer：</b>分别是编辑者和查看者，具体应用权限由应用决定。</p>
-      </article><article class="definition" style="--accent:var(--blue)">
-        <h2><span class="num">12</span> Issuer / 身份签发</h2>
-        <p>提供身份签发能力，为 Actr 网络中的身份和凭证提供签发服务。</p>
-      </article></div>
-  </section>
-  <section class="tab-panel" id="tab-network" role="tabpanel" hidden>
-    <h2 class="module-heading">网络与平台基础设施</h2>
-    <div class="term-grid"><article class="definition" style="--accent:var(--purple)">
-        <h2><span class="num">7</span> Actr Service Provider / Actr 服务提供方</h2>
-        <p>负责 Actr 服务的部署、启动和运行管理，并向应用提供可选择、可使用的 Actr 服务实例。每个 Actr Service 实例只能被一个 Application 使用。</p>
-      </article><article class="definition" style="--accent:var(--purple)">
-        <h2><span class="num">13</span> Signaling / 信令服务</h2>
-        <p>提供信令服务，支持 Actr 节点之间的连接协商与信令交互。</p>
-      </article><article class="definition" style="--accent:var(--slate)">
-        <h2><span class="num">14</span> STUN / TURN / Relay / 网络服务</h2>
-        <p>提供网络地址探测、NAT 穿透辅助、中继和数据转发等网络能力。</p>
-      </article><article class="definition" style="--accent:var(--amber)">
-        <h2><span class="num">14</span> AFP / Actr Facility Provider</h2>
-        <p>Actr 生态中承担平台职责的提供方或运营方，提供应用的创建与管理、Issuer、Signaling、ICE 等平台能力，并承载多个 Realm。</p>
-      </article></div>
-  </section>
-  <section class="tab-panel" id="tab-privacy" role="tabpanel" hidden>
-    <h2 class="module-heading">隐私与可信计算</h2>
-    <div class="privacy-intro">本模块介绍 Actrium 如何保护数据使用期间的安全，以及如何验证运行环境和代码的可信性。</div>
-    <div class="term-grid">
-      <article class="definition" style="--accent:var(--green)">
-        <h2>TEE / Trusted Execution Environment / 可信执行环境</h2>
-        <p>由硬件支持、具有隔离保护能力的执行环境，用于保护代码和数据在使用期间（data in use）的安全。具体保护范围取决于硬件平台及其可信计算配置。</p>
-      </article>
-      <article class="definition" style="--accent:var(--purple)">
-        <h2>Verifier（名称待定）</h2>
-        <p>负责验证 TEE 提供的远程证明（Remote Attestation），确认运行环境的可信性以及代码是否被篡改。</p>
-      </article>
-    </div>
-  </section>
   <footer>Actrium · Architecture Overview</footer>
 </main>
-<script>
-(() => {
-  const buttons = [...document.querySelectorAll('.tab-button')];
-  const panels = [...document.querySelectorAll('.tab-panel')];
-  buttons.forEach(button => button.addEventListener('click', () => {
-    buttons.forEach(item => item.setAttribute('aria-selected', String(item === button)));
-    panels.forEach(panel => { panel.hidden = panel.id !== button.getAttribute('aria-controls'); });
-  }));
-})();
-</script>
 </body>
 </html>
