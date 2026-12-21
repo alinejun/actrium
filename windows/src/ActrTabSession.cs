@@ -42,6 +42,7 @@ internal sealed class ActrTabSession : IDisposable
         Address = NavigationPolicy.ActrDiscoveryAddress;
         title = defaultTitle = "ACTR Discovery";
         broker = (request, cancellation) => discovery.ReceiveAsync(request, PublishAsync, cancellation);
+        closeBroker = () => { discovery.StopWatching(); return ValueTask.CompletedTask; };
     }
 
     public IActrTabPresentation Presentation { get; }

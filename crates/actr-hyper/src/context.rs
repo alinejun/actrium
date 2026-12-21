@@ -40,6 +40,8 @@ use std::sync::{Arc, OnceLock};
 /// - Zero virtual function call overhead
 #[derive(Clone)]
 pub struct RuntimeContext {
+    pub(crate) topology: Option<Arc<crate::topology::Graph>>,
+    pub(crate) topology_request: bool,
     self_id: ActrId,
     caller_id: Option<ActrId>,
     request_id: String,
@@ -178,6 +180,8 @@ impl RuntimeContext {
         context_generation: u64,
     ) -> Self {
         Self {
+            topology: None,
+            topology_request: false,
             self_id,
             caller_id,
             request_id,
@@ -303,6 +307,79 @@ impl RuntimeContext {
     #[cfg(test)]
     pub(crate) fn alias_map_for_test(&self) -> Arc<HashMap<String, ActrType>> {
         self.alias_map.clone()
+    }
+
+    pub(crate) fn invocation_graph(&self) -> Option<crate::topology::InvocationScope> {
+        self.data_chunk_registry
+            .topology
+            .invocation(self.topology.clone())
+    }
+
+    /// Resolve the topology snapshot carried by this context for an attached
+    /// peer session belonging to the same node.
+    pub(crate) fn session_graph_for(
+        &self,
+        target: &Arc<crate::topology::Topology>,
+    ) -> ActrResult<Option<Arc<crate::topology::Graph>>> {
+        if !Arc::ptr_eq(&self.data_chunk_registry.topology, target) {
+            return target.resolve_session_graph();
+        }
+        match self.data_chunk_registry.topology.scoped() {
+            Some(graph) => Ok(graph),
+            None => {
+                if let Some(graph) = self.topology.clone() {
+                    return Ok(Some(graph));
+                }
+                if let Some(graph) = target.current() {
+                    return Ok(Some(graph));
+                }
+                if self.caller_id.is_some() || !target.is_constrained() {
+                    return Ok(None);
+                }
+                Err(crate::topology::denied())
+            }
+        }
+    }
+
+    // Package callbacks send their host ABI closure through the runner queue.
+    // Capture the worker's pinned graph here, before leaving its task scope.
+    pub(crate) fn stream_callback_context(&self) -> Self {
+        let mut ctx = self.clone();
+        if let Some(graph) = self.data_chunk_registry.topology.scoped() {
+            ctx.topology = graph;
+        }
+        ctx
+    }
+
+    fn graph(&self, target: &Dest) -> Option<Arc<crate::topology::Graph>> {
+        match target {
+            Dest::Peer(peer) => self
+                .data_chunk_registry
+                .topology
+                .outbound(peer, self.topology.as_ref()),
+            _ => self
+                .data_chunk_registry
+                .topology
+                .inherited()
+                .or_else(|| self.topology.clone())
+                .or_else(|| self.data_chunk_registry.topology.current()),
+        }
+    }
+
+    fn rpc_metadata(graph: Option<&crate::topology::Graph>) -> Vec<actr_protocol::MetadataEntry> {
+        let mut metadata = Vec::new();
+        crate::topology::stamp(&mut metadata, graph, None);
+        metadata
+    }
+
+    fn stream_reply(&self, target: &Dest) -> Option<&str> {
+        (self.topology_request
+            && matches!(target, Dest::Peer(peer) if Some(peer) == self.caller_id.as_ref()))
+        .then_some(self.request_id.as_str())
+    }
+
+    fn wire_track(&self, target: &Dest, id: &str) -> String {
+        crate::topology::track_id(id, self.graph(target).as_deref(), self.stream_reply(target))
     }
 
     /// Select the appropriate gate based on `Dest`.
@@ -499,6 +576,7 @@ impl RuntimeContext {
         }
         let guard = scope.guard();
         let deadline = crate::transport::RpcDeadline::at(scope.deadline());
+        let graph = self.graph(target);
 
         self.ensure_session_ready_until(crate::timer::ids::RUNTIME_CALL_PREFLIGHT, deadline)
             .await?;
@@ -515,7 +593,7 @@ impl RuntimeContext {
             traceparent: None,
             tracestate: None,
             request_id: uuid::Uuid::new_v4().to_string(),
-            metadata: vec![],
+            metadata: Self::rpc_metadata(graph.as_deref()),
             // Every stage receives the remaining absolute budget; no hop
             // starts a fresh full timeout (#390).
             timeout_ms: scope.remaining_ms().ok_or(ActrError::TimedOut)?,
@@ -542,6 +620,14 @@ impl RuntimeContext {
         let gate = self.select_gate(target)?;
         let target_id = self.extract_target_id(target);
         let request_id = envelope.request_id.clone();
+        if let Dest::Peer(peer) = target {
+            self.data_chunk_registry.topology.remember_call(
+                peer,
+                &request_id,
+                graph,
+                deadline.instant(),
+            );
+        }
         let mut send_started = false;
         let send = async {
             deadline.ensure_remaining()?;
@@ -621,6 +707,7 @@ impl RuntimeContext {
         scoped_dispatch_id: Option<&OnceLock<String>>,
     ) -> ActrResult<()> {
         crate::outbound::ensure_rpc_payload_type(payload_type)?;
+        let graph = self.graph(target);
         self.ensure_session_ready_until(crate::timer::ids::RUNTIME_TELL_PREFLIGHT, deadline)
             .await?;
         deadline.ensure_remaining()?;
@@ -637,7 +724,7 @@ impl RuntimeContext {
             traceparent: None,
             tracestate: None,
             request_id: uuid::Uuid::new_v4().to_string(),
-            metadata: vec![],
+            metadata: Self::rpc_metadata(graph.as_deref()),
             // Documented filler for TELL: receivers MUST NOT read timeout_ms
             // as a fire-and-forget marker — Direction::Tell is the label.
             timeout_ms: 0,
@@ -698,6 +785,11 @@ impl RuntimeContext {
 
             let gate = self.select_gate(target)?;
             let target_id = self.extract_target_id(target);
+            crate::topology::stamp(
+                &mut chunk.metadata,
+                self.graph(target).as_deref(),
+                self.stream_reply(target),
+            );
             self.data_chunk_registry
                 .authenticate_outgoing_chunk(target_id, &mut chunk)
                 .await?;
@@ -971,7 +1063,7 @@ pub(crate) fn build_dependency_fingerprints(lock: &LockFile) -> HashMap<ActrType
 pub(crate) struct BootstrapContextBuilder {
     inproc_gate: Gate,
     outproc_gate: Option<Gate>,
-    data_chunk_registry: Arc<DataChunkRegistry>,
+    pub(crate) data_chunk_registry: Arc<DataChunkRegistry>,
     media_frame_registry: Arc<MediaFrameRegistry>,
     signaling_client: Arc<dyn SignalingClient>,
     actr_lock: Option<Arc<LockFile>>,
@@ -1152,6 +1244,7 @@ impl Context for RuntimeContext {
 
         let deadline =
             crate::transport::RpcDeadline::from_duration(crate::transport::TELL_SEND_TIMEOUT);
+        let graph = self.graph(target);
         self.ensure_session_ready_until(crate::timer::ids::RUNTIME_TELL_PREFLIGHT, deadline)
             .await?;
         deadline.ensure_remaining()?;
@@ -1172,7 +1265,7 @@ impl Context for RuntimeContext {
             traceparent: None,
             tracestate: None,
             request_id: uuid::Uuid::new_v4().to_string(),
-            metadata: vec![],
+            metadata: Self::rpc_metadata(graph.as_deref()),
             // Documented filler for TELL: the Direction::Tell label — not a
             // zero timeout — is what marks this envelope fire-and-forget.
             timeout_ms: 0,
@@ -1338,7 +1431,16 @@ impl Context for RuntimeContext {
         let target_id = self.extract_target_id(target);
 
         // 3. Send via Gate (delegates to WebRTC Track)
-        gate.send_media_sample(target_id, track_id, sample).await
+        let wire = self
+            .media_frame_registry
+            .topology
+            .tracks
+            .lock()
+            .unwrap()
+            .get(&(target_id.clone(), track_id.into()))
+            .cloned();
+        gate.send_media_sample(target_id, wire.as_deref().unwrap_or(track_id), sample)
+            .await
     }
 
     async fn add_media_track(
@@ -1350,14 +1452,30 @@ impl Context for RuntimeContext {
     ) -> ActrResult<()> {
         let gate = self.select_gate(target)?;
         let target_id = self.extract_target_id(target);
-        gate.add_media_track(target_id, track_id, codec, media_type)
-            .await
+        let wire = self.wire_track(target, track_id);
+        gate.add_media_track(target_id, &wire, codec, media_type)
+            .await?;
+        if wire != track_id {
+            self.media_frame_registry
+                .topology
+                .tracks
+                .lock()
+                .unwrap()
+                .insert((target_id.clone(), track_id.into()), wire);
+        }
+        Ok(())
     }
 
     async fn remove_media_track(&self, target: &Dest, track_id: &str) -> ActrResult<()> {
         let gate = self.select_gate(target)?;
         let target_id = self.extract_target_id(target);
-        gate.remove_media_track(target_id, track_id).await
+        let key = (target_id.clone(), track_id.into());
+        let tracks = &self.media_frame_registry.topology.tracks;
+        let wire = tracks.lock().unwrap().get(&key).cloned();
+        gate.remove_media_track(target_id, wire.as_deref().unwrap_or(track_id))
+            .await?;
+        tracks.lock().unwrap().remove(&key);
+        Ok(())
     }
 }
 

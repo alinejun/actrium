@@ -11,7 +11,10 @@ internal sealed partial class ActrTabService
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
         var token = deadline.Token;
-        var snapshot = ActrDiscoveryGraph.FromProfile(realm.Profile);
+        var snapshot = ActrDiscoveryGraph.FromProfile(realm.Profile) with
+        {
+            ActiveEdges = System.Text.Json.JsonSerializer.Deserialize<string[][]>(topology.Value.ActiveEdges()),
+        };
         await publish(new { kind = "profile", snapshot }).ConfigureAwait(false);
 
         try

@@ -417,6 +417,44 @@ function graphReview(scope: AssuranceScope, nodes: [string, AssuranceStatus][]):
   };
 }
 
+test('topology refresh keeps both inactive replicas inspectable and excludes them from status', async () => {
+  downstream = ['worker-one', 'worker-two'];
+  let notify: ((event: DiscoveryProgressEvent) => void) | undefined;
+  let rounds = 0;
+  await act(async () => {
+    screen = create(<ActrDiscoveryPage tabId="system" bridge={{
+      ...bridge,
+      subscribeToProgress(listener) { notify = listener; return { remove() { notify = undefined; } }; },
+      discover: async (...args) => {
+        const snapshot = await bridge.discover(...args);
+        for (const p of snapshot.packages) p.actrType = 'example.com/' + p.actrType + '@2.0.0';
+        for (const row of snapshot.instances) row.actrType = 'example.com/' + row.actrType + '@2.0.0';
+        snapshot.activeEdges = [['example.com/Front', 'example.com/Echo']];
+        if (++rounds === 1) snapshot.activeEdges.push(['example.com/Echo', 'example.com/Worker']);
+        return snapshot;
+      },
+      getApplicationAssurance: async scope => graphReview(scope, [
+        ['worker-one', 'UNCONTROLLED'], ['worker-two', 'PRECHECK_CONTROLLED'],
+      ]),
+    }} />);
+  });
+  await press('First app');
+  expect(appColor()).toBe(red);
+  await act(async () => { notify?.({ topologyChanged: 'binding-b' }); });
+  expect(rounds).toBe(1);
+  await act(async () => { notify?.({ topologyChanged: 'binding-a' }); });
+  expect(rounds).toBe(2);
+  expect(appColor()).toBe(light);
+  expect(node('worker-one')).toBe(red);
+  expect(node('worker-two')).toBe(light);
+  expect(texts().filter(text => text.startsWith('Inactive · Worker'))).toHaveLength(2);
+  expect(button('edge-b-c-0-1')).toBeDefined();
+  await tap('edge-b-c');
+  expect(texts()).toContain('Inactive');
+  await tap('inspect-app');
+  expect(texts()).toContain('2/2 packages covered · 2/2 instances with signed conclusions');
+});
+
 test('a red transitive node colors the application and links to its signed finding', async () => {
   downstream = ['worker-one'];
   await show(async scope => graphReview(scope, [['worker-one', 'UNCONTROLLED']]));

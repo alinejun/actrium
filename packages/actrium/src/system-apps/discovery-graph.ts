@@ -22,6 +22,7 @@ export type DiscoverySnapshot = {
   frontPackage: string;
   primaryPackage: string;
   packages: ProfilePackage[];
+  activeEdges?: [string, string][];
   connection?: DiscoveryConnection;
   instances: InstanceLookup[];
 };
@@ -29,6 +30,8 @@ export type DiscoverySnapshot = {
 type Instance = { id: string; connected: boolean };
 type SharedCandidates = { references: string[]; ids: string[] };
 export type DiscoveredPackage = ProfilePackage & {
+  active: boolean;
+  activeTargets?: Set<string>;
   role?: 'Front Actr' | 'Primary Service';
   lookup?: InstanceLookup;
   instances: Instance[];
@@ -38,6 +41,17 @@ export type DiscoveredPackage = ProfilePackage & {
 export function discoveredPackages(snapshot: DiscoverySnapshot): DiscoveredPackage[] {
   const lookups = new Map(snapshot.instances.map(lookup => [lookup.actrType, lookup]));
   const references = new Map(snapshot.packages.map(item => [item.reference, item]));
+  // Only topology uses unversioned identities. Lookup and proof checks stay exact.
+  const type = (value: string) => value.split('@')[0];
+  const selected = new Map<string, Set<string>>();
+  for (const [from, to] of snapshot.activeEdges ?? []) {
+    if (!selected.has(from)) selected.set(from, new Set());
+    selected.get(from)!.add(to);
+  }
+  const active = new Set([type(references.get(snapshot.frontPackage)?.actrType ?? '')]);
+  for (const from of active) {
+    for (const to of selected.get(from) ?? []) active.add(to);
+  }
   // Order the selected packages first and keep the remaining signed references,
   // including shared dependencies, disconnected entries, and cycles.
   const ordered = new Set([snapshot.frontPackage, snapshot.primaryPackage, ...references.keys()]);
@@ -67,6 +81,9 @@ export function discoveredPackages(snapshot: DiscoverySnapshot): DiscoveredPacka
     if (!shared) ids.push(...matches.ids);
     return {
       ...item,
+      active: !snapshot.activeEdges || active.has(type(item.actrType)),
+      activeTargets: snapshot.activeEdges && new Set(item.dependencies.map(dep => dep.targetPackage).filter(target =>
+        selected.get(type(item.actrType))?.has(type(references.get(target)?.actrType ?? '')))),
       role: front ? 'Front Actr' : primary ? 'Primary Service' : undefined,
       lookup, shared,
       instances: ids.map(id => ({ id, connected: id === connectedId })),
@@ -80,6 +97,10 @@ export function summarizeDiscovery(
   const byId = new Map(rows.map(row => [row.actrId, row]));
   const instances = new Map<string, Health>();
   const uncontrolled: { id: string; packageReference: string }[] = [];
+  const activePackages = packages.filter(item => item.active);
+  const activeIds = new Set(activePackages.flatMap(item => [
+    ...item.instances.map(instance => instance.id), ...item.shared?.ids ?? [],
+  ]));
   let currentConclusions = 0;
   let coveredPackages = 0;
   const shared = new Set<SharedCandidates>();
@@ -88,7 +109,7 @@ export function summarizeDiscovery(
     if (known) return known;
     const row = byId.get(id);
     const current = row?.stateDigestHex && (row.validUntilMs ?? 0) > now;
-    if (current) currentConclusions += 1;
+    if (current && activeIds.has(id)) currentConclusions += 1;
     const unconfirmed = requirePackageProof && row?.findings.some(finding =>
       finding.code === 'UNVERIFIED_PACKAGE_ARTIFACT' || finding.code === 'NATIVE_RUNTIME',
     );
@@ -105,9 +126,9 @@ export function summarizeDiscovery(
     for (const { id, connected } of item.instances) {
       // Authenticated endpoints are bound by the channel. Type-only
       // candidates need package proof to affect the application verdict.
-      if (record(id, !connected).status === 'UNCONTROLLED') uncontrolled.push({ id, packageReference: item.reference });
+      if (record(id, !connected).status === 'UNCONTROLLED' && item.active) uncontrolled.push({ id, packageReference: item.reference });
     }
-    if (item.lookup && !item.lookup.errorMessage && !item.lookup.limitReached && item.instances.length > 0
+    if (item.active && item.lookup && !item.lookup.errorMessage && !item.lookup.limitReached && item.instances.length > 0
       && item.instances.every(({ id }) => instances.get(id)?.status !== 'UNKNOWN')) {
       coveredPackages += 1;
     }
@@ -117,15 +138,15 @@ export function summarizeDiscovery(
   for (const group of shared) {
     for (const id of group.ids) record(id, false);
   }
-  const results = Array.from(instances.values(), health => health.status);
+  const results = Array.from(activeIds, id => instances.get(id)?.status);
   let status: AssuranceStatus = 'UNKNOWN';
   if (uncontrolled.length) status = 'UNCONTROLLED';
-  else if (!shared.size && packages.length > 0 && coveredPackages === packages.length) {
+  else if (!activePackages.some(item => item.shared) && activePackages.length > 0 && coveredPackages === activePackages.length) {
     status = results.includes('PRECHECK_CONTROLLED') ? 'PRECHECK_CONTROLLED' : 'CONTROLLED';
   }
   return {
-    instanceHealth: instances, shared: [...shared], health: { status },
-    coveredPackages, currentConclusions, totalInstances: instances.size, uncontrolled,
+    activeIds, instanceHealth: instances, shared: [...shared], health: { status },
+    coveredPackages, currentConclusions, totalInstances: activeIds.size, totalPackages: activePackages.length, uncontrolled,
   };
 }
 
@@ -139,7 +160,7 @@ export type Inspection =
   | { kind: 'Links'; links: LinkId[] }
   | LinkId;
 
-type Link = LinkId & { connected: boolean };
+type Link = LinkId & { connected: boolean; active: boolean };
 export type Point = { x: number; y: number };
 export const cardWidth = 186;
 export const cardHeight = 64;
@@ -159,7 +180,7 @@ export function topologyLayout(packages: DiscoveredPackage[], connection?: Disco
       if (!byRef.has(target)) return;
       let link = targets.get(target);
       if (!link) {
-        link = { kind: 'Link', source: item.reference, target, connected };
+        link = { kind: 'Link', source: item.reference, target, connected, active: item.active && (item.activeTargets?.has(target) ?? true) };
         links.push(link);
         targets.set(target, link);
       }
@@ -199,19 +220,30 @@ export function topologyLayout(packages: DiscoveredPackage[], connection?: Disco
   });
   const positions = new Map(groups.map(group => [group.item.reference, group]));
   let side = width;
-  const paths = links.map(link => {
+  const paths = links.flatMap(link => {
     const from = positions.get(link.source)!;
     const to = positions.get(link.target)!;
-    // Only the first cards in the Front and primary groups are connected.
-    const a = { x: from.x + (link.connected ? pitch : from.width) / 2, y: from.y + cardHeight };
-    const b = { x: to.x + (link.connected ? pitch : to.width) / 2, y: to.y };
-    if (to.y === from.y + level) {
+    // For a tab graph, branch the common dependency wire to each concrete
+    // instance. Only the actual Front/Service pair has an authenticated link.
+    const expand = from.item.activeTargets !== undefined;
+    const sources = expand ? Math.max(1, from.item.instances.length) : 1;
+    const targets = expand ? Math.max(1, to.item.instances.length) : 1;
+    const adjacent = to.y === from.y + level;
+    if (!adjacent) side += 28;
+    const path = (source: number, target: number) => {
+      const connected = link.connected && source === 0 && target === 0;
+      const a = { x: from.x + (expand ? (source + 0.5) * pitch : (connected ? pitch : from.width) / 2), y: from.y + cardHeight };
+      const b = { x: to.x + (expand ? (target + 0.5) * pitch : (connected ? pitch : to.width) / 2), y: to.y };
       const y = (a.y + b.y) / 2;
-      return { link, points: [a, { x: a.x, y }, { x: b.x, y }, b] };
-    }
-    side += 28;
-    return { link, points: [a, { x: a.x, y: a.y + 22 }, { x: side, y: a.y + 22 },
-      { x: side, y: b.y - 22 }, { x: b.x, y: b.y - 22 }, b] };
+      const points = adjacent ? [a, { x: a.x, y }, { x: b.x, y }, b]
+        : [a, { x: a.x, y: a.y + 22 }, { x: side, y: a.y + 22 },
+          { x: side, y: b.y - 22 }, { x: b.x, y: b.y - 22 }, b];
+      return { link: { ...link, connected, sourceIndex: source, targetIndex: target }, points };
+    };
+    return [
+      ...Array.from({ length: targets }, (_, index) => path(0, index)),
+      ...Array.from({ length: sources - 1 }, (_, index) => path(index + 1, 0)),
+    ];
   });
   return { groups, paths, width: side + 16, height: Math.max(1, layers.length) * level };
 }
@@ -234,11 +266,11 @@ export function edgeSegments(paths: ReturnType<typeof topologyLayout>['paths'], 
 }
 
 export function linksAt(segments: ReturnType<typeof edgeSegments>, { x, y }: Point): LinkId[] {
-  const hits = new Set<Link>();
+  const hits = new Map<string, Link>();
   for (const { link, rect } of segments) {
     if (x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height) {
-      hits.add(link);
+      hits.set(JSON.stringify([link.source, link.target]), link);
     }
   }
-  return Array.from(hits, ({ source, target }) => ({ kind: 'Link', source, target }));
+  return Array.from(hits.values(), ({ source, target }) => ({ kind: 'Link', source, target }));
 }

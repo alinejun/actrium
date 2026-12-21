@@ -104,12 +104,28 @@ pub(crate) async fn track_pump(
     media_registry: Option<Arc<MediaFrameRegistry>>,
     secure: crate::transport::SecureCell,
 ) {
+    let Ok((track_id, graph, reply)) = crate::topology::read_track(&meta.track_id) else {
+        return;
+    };
+    let Some(registry) = &media_registry else {
+        return;
+    };
+    let Ok(graph) = registry
+        .topology
+        .receive(&peer_id, None, graph, reply.is_some())
+    else {
+        return;
+    };
+    if let Some(request) = reply
+        && !graph
+            .as_ref()
+            .is_some_and(|g| registry.topology.is_return(&peer_id, &request, g))
+    {
+        return;
+    }
     while let Some(event) = track.poll().await {
         match event {
             TrackRemoteEvent::OnRtpPacket(packet) if secure.is_io_sendable() => {
-                let Some(registry) = &media_registry else {
-                    continue;
-                };
                 let sample = actr_framework::MediaSample {
                     data: packet.payload,
                     timestamp: packet.header.timestamp,
@@ -117,7 +133,7 @@ pub(crate) async fn track_pump(
                     media_type: meta.media_type,
                 };
                 registry
-                    .dispatch(&meta.track_id, sample, peer_id.clone())
+                    .dispatch_with_topology(&track_id, sample, peer_id.clone(), graph.clone())
                     .await;
             }
             TrackRemoteEvent::OnEnding | TrackRemoteEvent::OnEnded => {

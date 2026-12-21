@@ -596,6 +596,10 @@ export const StandaloneGuestApp: React.FC<Props> = ({
       hasServiceCapability,
       hasServiceOnCapability,
       callActr: callServiceActr,
+      setActiveTopology: streamBridge?.setActiveTopology ? async edges => {
+        if (disposed) throw new Error('The application tab has closed.');
+        await streamBridge.setActiveTopology(tab.id, JSON.stringify(edges));
+      } : undefined,
       serviceCallReplyGraceMs: tab.serviceCallUrl ? undefined : nativeServiceCallReplyGraceMs,
       serviceEventSource,
       serviceStreams,

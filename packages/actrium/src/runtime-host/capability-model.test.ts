@@ -297,6 +297,7 @@ describe('capability model data', () => {
       'host:service-stream.unregister',
       'host:service-stream.onChunk',
       'host:clipboard.write',
+      'host:tab.setActiveTopology',
       'host:tab.setTitle',
       'host:file-import.pick',
       'host:file-import.openPreview',

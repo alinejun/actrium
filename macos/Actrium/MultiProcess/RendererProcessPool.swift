@@ -204,6 +204,11 @@ final class RendererProcessPool: ObservableObject {
         RealmServiceBindings.shared.eventHandler = { tabId, event in
             RendererProcessPool.shared.forwardServiceEvent(event, tabId: tabId)
         }
+        RealmServiceBindings.shared.topologyHandler = { tabId, bindingId in
+            try? RendererProcessPool.shared.worker(for: tabId)?.connection.sendHostEvent(
+                name: RealmDiscoveryRequest.topologyEvent, userInfoJSON: bindingId.uuidString, tabId: tabId.uuidString
+            )
+        }
         RealmServiceBindings.shared.replyStreamHandler = { tabId, event in
             await RendererProcessPool.shared.forwardReplyChunk(event, tabId: tabId)
         }

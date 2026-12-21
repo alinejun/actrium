@@ -170,6 +170,14 @@ describe('host:service contract', () => {
   });
 });
 
+test('topology selection takes directed unversioned type pairs, including an empty graph', () => {
+  const parse = descriptor('host:tab', 'setActiveTopology').schema!.parseInput!;
+  expect(parse({ edges: [], tabId: 'other' })).toEqual({ edges: [] });
+  for (const edges of [null, ['a'], [['a/b']], [['a/b@2', 'c/d']], [['a/b', 1]]]) {
+    expect(() => parse({ edges })).toThrow();
+  }
+});
+
 describe('host:tab.setTitle contract', () => {
   const parse = descriptor('host:tab', 'setTitle').schema?.parseInput;
 

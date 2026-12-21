@@ -56,6 +56,11 @@ export const FRONT_CAPABILITY_SPECS = {
     hostModule: 'host:clipboard',
     hostMethod: 'writeText',
   },
+  'host:tab.setActiveTopology': {
+    module: 'host:tab',
+    hostModule: 'host:tab',
+    hostMethod: 'setActiveTopology',
+  },
   'host:tab.setTitle': {
     module: 'host:tab',
     hostModule: 'host:tab',

@@ -34,8 +34,8 @@ function Edges({ paths, zoom, inspect }: Pick<ReturnType<typeof topologyLayout>,
     {segments.map(({ link, rect, vertical, last, index }) => {
       const label = link.connected ? 'Authenticated connection' : link.source + ' → ' + link.target;
       return (
-        <Pressable key={JSON.stringify([link.source, link.target, index])} accessible={last} accessibilityRole="button"
-          accessibilityLabel={label} onPress={event => {
+        <Pressable key={JSON.stringify([link.source, link.target, link.sourceIndex, link.targetIndex, index])} accessible={last} accessibilityRole="button"
+          accessibilityLabel={link.active ? label : label + ' · Inactive'} onPress={event => {
             // Resolve all paths under the pointer, including those occluded
             // by this segment. Keyboard activation selects the named edge.
             const point = event?.nativeEvent;
@@ -44,8 +44,8 @@ function Edges({ paths, zoom, inspect }: Pick<ReturnType<typeof topologyLayout>,
             inspect(hits.length > 1 ? { kind: 'Links', links: hits }
               : { kind: 'Link', source: link.source, target: link.target });
           }}
-          testID={last ? 'edge-' + link.source + '-' + link.target : undefined}
-          style={[styles.segment, rect]}>
+          testID={last ? 'edge-' + link.source + '-' + link.target + (link.sourceIndex || link.targetIndex ? '-' + link.sourceIndex + '-' + link.targetIndex : '') : undefined}
+          style={[styles.segment, rect, !link.active && styles.inactive]}>
           <EdgeStroke vertical={vertical} connected={link.connected} />
         </Pressable>
       );
@@ -55,6 +55,7 @@ function Edges({ paths, zoom, inspect }: Pick<ReturnType<typeof topologyLayout>,
 }
 
 export function DiscoveryTopology({ packages, connection, summary, inspect }: Props) {
+  const { activeIds } = summary;
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [manual, setManual] = useState<number>();
   const graph = useMemo(() => topologyLayout(packages, connection), [packages, connection]);
@@ -105,12 +106,12 @@ export function DiscoveryTopology({ packages, connection, summary, inspect }: Pr
                       const key = id ?? 'missing-' + item.reference;
                       return (
                         <Pressable key={key} testID={'node-' + key} accessibilityRole="button"
-                          accessibilityLabel={[title, item.role, id, tone.label].filter(Boolean).join(', ')}
+                          accessibilityLabel={[title, item.role, id, tone.label, !item.active && 'Inactive'].filter(Boolean).join(', ')}
                           onPress={() => inspect({ kind: 'Node', reference: item.reference, id })}
-                          style={[styles.card, { width: cardWidth * zoom, height: cardHeight * zoom,
+                          style={[styles.card, !item.active && styles.inactive, { width: cardWidth * zoom, height: cardHeight * zoom,
                             borderStyle: id ? 'solid' : 'dashed', borderColor: tone.color, backgroundColor: tone.fill }]}>
                           <Indicator id={'status-' + key} health={health} />
-                          <Text numberOfLines={2} style={[styles.name, { fontSize: Math.max(11, 15 * zoom) }]}>{title}</Text>
+                          <Text numberOfLines={2} style={[styles.name, { fontSize: Math.max(11, 15 * zoom) }]}>{item.active ? title : 'Inactive · ' + title}</Text>
                         </Pressable>
                       );
                     })}
@@ -129,7 +130,7 @@ export function DiscoveryTopology({ packages, connection, summary, inspect }: Pr
                     <Pressable key={id} accessibilityRole="button" accessibilityLabel={'Shared candidate ' + id}
                       testID={'node-' + id} style={styles.row} onPress={() => inspect({ kind: 'Candidate', id })}>
                       <Indicator id={'status-' + id} health={health} />
-                      <Text style={styles.caption}>Candidate {index + 1}</Text>
+                      <Text style={styles.caption}>{activeIds.has(id) ? 'Candidate' : 'Inactive · Candidate'} {index + 1}</Text>
                     </Pressable>
                   );
                 })}
@@ -161,6 +162,7 @@ export function DiscoveryTopology({ packages, connection, summary, inspect }: Pr
 }
 
 const styles = StyleSheet.create({
+  inactive: { opacity: 0.45 },
   canvas: { flex: 1, minWidth: 0, minHeight: 0 },
   vertical: { flexGrow: 1, justifyContent: 'center' },
   center: { flexGrow: 1, justifyContent: 'center', alignItems: 'center' },

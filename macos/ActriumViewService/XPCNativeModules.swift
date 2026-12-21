@@ -74,6 +74,22 @@ final class RealmService: RCTEventEmitter {
         }
     }
 
+    static func topologyChanged(bindingId: String) {
+        DispatchQueue.main.async {
+            guard let instance, instance.hasListeners else { return }
+            instance.sendEvent(withName: "realmDiscoveryProgress", body: ["topologyChanged": bindingId])
+        }
+    }
+
+    @objc(setActiveTopology:edges:resolver:rejecter:)
+    func setActiveTopology(
+        _ tabId: String, edges: String,
+        resolver resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        let request = RealmServiceCall(id: UUID(), route: "", payload: Data(), timeoutMs: 5_000, topologyEdges: edges)
+        performCall(tabId, call: request, resolve: resolve, reject: reject)
+    }
+
     @objc(call:route:payloadBase64:timeoutMs:resolver:rejecter:)
     func call(
         _ tabId: String,

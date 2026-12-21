@@ -35,11 +35,12 @@ public struct RealmServiceCall: Codable, Sendable {
     public let payload: Data
     public let timeoutMs: Int
     public let upload: Upload?
+    public let topologyEdges: String?
     private let openDeadlineUptimeNanoseconds: UInt64?
     private let executionDeadlineUptimeNanoseconds: UInt64?
 
     public init(
-        id: UUID, route: String, payload: Data, timeoutMs: Int, upload: Upload? = nil,
+        id: UUID, route: String, payload: Data, timeoutMs: Int, upload: Upload? = nil, topologyEdges: String? = nil,
         openDeadlineUptimeNanoseconds: UInt64? = nil,
         executionDeadlineUptimeNanoseconds: UInt64? = nil
     ) {
@@ -48,6 +49,7 @@ public struct RealmServiceCall: Codable, Sendable {
         self.payload = payload
         self.timeoutMs = timeoutMs
         self.upload = upload
+        self.topologyEdges = topologyEdges
         self.openDeadlineUptimeNanoseconds = openDeadlineUptimeNanoseconds
         self.executionDeadlineUptimeNanoseconds = executionDeadlineUptimeNanoseconds
     }
@@ -57,7 +59,7 @@ public struct RealmServiceCall: Codable, Sendable {
         // Both native processes use the same system uptime clock.
         return Self(
             id: id, route: route, payload: payload, timeoutMs: timeoutMs,
-            upload: upload, openDeadlineUptimeNanoseconds: deadline.uptimeNanoseconds,
+            upload: upload, topologyEdges: topologyEdges, openDeadlineUptimeNanoseconds: deadline.uptimeNanoseconds,
             executionDeadlineUptimeNanoseconds: executionDeadlineUptimeNanoseconds
         )
     }
@@ -67,7 +69,7 @@ public struct RealmServiceCall: Codable, Sendable {
         // Both native processes use the same system uptime clock.
         return Self(
             id: id, route: route, payload: payload, timeoutMs: timeoutMs,
-            upload: upload, openDeadlineUptimeNanoseconds: openDeadlineUptimeNanoseconds,
+            upload: upload, topologyEdges: topologyEdges, openDeadlineUptimeNanoseconds: openDeadlineUptimeNanoseconds,
             executionDeadlineUptimeNanoseconds: deadline.uptimeNanoseconds
         )
     }

@@ -54,7 +54,7 @@ export const HOST_SUPPORTED_METHODS: Readonly<Record<string, ReadonlySet<string>
   'host:service': new Set(['call', 'on']),
   'host:service-stream': new Set(['register', 'unregister', 'onChunk', 'send', 'closeUpload']),
   'host:clipboard': new Set(['writeText']),
-  'host:tab': new Set(['setTitle']),
+  'host:tab': new Set(['setTitle', 'setActiveTopology']),
   'host:local-storage': new Set(['getItem', 'setItem', 'removeItem', 'replaceItems']),
   'host:speech': new Set(['recognize', 'onInterimResult', 'stop', 'onStateChange']),
   'host:tts': new Set(['speak', 'stop']),
@@ -113,6 +113,7 @@ export function createHostModules(options: {
   /** Track the complete Guest cleanup for engine reload/tab teardown. */
   trackServiceEventSubscription?: (cleanup: () => void) => () => void;
   writeClipboardText: (text: string) => Promise<void>;
+  setActiveTopology?: (edges: [string, string][]) => Promise<void>;
   /** Runtime tab title update, analogous to `document.title`. */
   setTabTitle?: (title: string) => void | Promise<void>;
   localStorage?: LocalStorageCall;
@@ -308,6 +309,11 @@ export function createHostModules(options: {
       },
     },
     'host:tab': {
+      setActiveTopology: async ({ edges }) => {
+        await options.authorizeCapability('host:tab.setActiveTopology');
+        if (!options.setActiveTopology) throw new Error('No application topology for this tab.');
+        await options.setActiveTopology(edges);
+      },
       setTitle: async (input: TabSetTitleInput) => {
         await options.authorizeCapability('host:tab.setTitle');
         if (!options.setTabTitle) {

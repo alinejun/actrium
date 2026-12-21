@@ -16,8 +16,8 @@ export function EdgeStroke({ vertical, connected }: EdgeStrokeProps) {
 
 export function EdgeOverlay({ segments }: { segments: Segments }) {
   return <>{segments.filter(segment => segment.last).map(({ link, rect }) => (
-    <View key={JSON.stringify([link.source, link.target])} pointerEvents="none"
-      style={[styles.arrow, { left: rect.left + rect.width / 2 - 5, top: rect.top + rect.height - 7 }]} />
+    <View key={JSON.stringify([link.source, link.target, link.sourceIndex, link.targetIndex])} pointerEvents="none"
+      style={[styles.arrow, { left: rect.left + rect.width / 2 - 5, top: rect.top + rect.height - 7 }, !link.active && { opacity: 0.35 }]} />
   ))}</>;
 }
 

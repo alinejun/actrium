@@ -11,7 +11,7 @@ internal sealed record ActrDiscoveryApp(string DisplayName, string ProviderId, s
 internal sealed record ActrDiscoverySnapshot(
     string Realm, string FrontPackage, string PrimaryPackage, ActrDiscoveryPackage[] Packages,
     ActrDiscoveryInstances[] Instances, ActrDiscoveryConnection? Connection = null, Guid? DiscoveryId = null,
-    ActrDiscoveryApp? App = null);
+    ActrDiscoveryApp? App = null, string[][]? ActiveEdges = null);
 
 internal static class ActrDiscoveryGraph
 {
@@ -50,6 +50,7 @@ internal sealed record ActrDiscoveryAssurance(string? ValueJson, string? Unavail
 
 internal interface IActrDiscoverySource
 {
+    event Action? TopologyChanged;
     Guid BindingId { get; }
     string RealmName { get; }
     Task<ActrDiscoverySnapshot> DiscoverAsync(Func<object, Task> publish, CancellationToken cancellation);
@@ -76,6 +77,13 @@ internal sealed class ActrDiscoverySession(Guid tabId, SynchronizationContext ui
 
     private Guid discoveryId;
     private Selection? selection;
+    private Action? stopWatching;
+
+    public void StopWatching()
+    {
+        stopWatching?.Invoke();
+        stopWatching = null;
+    }
 
     public Task<object?> ReceiveAsync(JsonElement request, Func<string, object, Task> publish, CancellationToken cancellation) =>
         OnUiAsync(async () =>
@@ -128,6 +136,7 @@ internal sealed class ActrDiscoverySession(Guid tabId, SynchronizationContext ui
 
     private object ListTabs()
     {
+        StopWatching();
         discoveryId = Guid.Empty;
         selection = null;
         return openTabs().Select(tab => new
@@ -142,9 +151,24 @@ internal sealed class ActrDiscoverySession(Guid tabId, SynchronizationContext ui
         var scope = new Scope(tabId, payload.GetProperty("sourceTabId").GetGuid(),
             payload.GetProperty("sourceBindingId").GetGuid(), Guid.NewGuid());
         var requestId = payload.GetProperty("requestId").GetInt64();
+        StopWatching();
         discoveryId = scope.DiscoveryId;
         selection = null;
         var source = FindSource(scope) ?? throw Changed();
+        void Refresh() => ui.Post(async _ =>
+        {
+            if (!isOpen() || discoveryId != scope.DiscoveryId) return;
+            try
+            {
+                await publish("realmDiscoveryProgress", new { topologyChanged = scope.SourceBindingId });
+            }
+            catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not deliver the topology update ({0}).", error.GetType().Name);
+            }
+        }, null);
+        source.TopologyChanged += Refresh;
+        stopWatching = () => source.TopologyChanged -= Refresh;
         ActrDiscoverySnapshot snapshot;
         try
         {

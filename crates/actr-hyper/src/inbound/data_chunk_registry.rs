@@ -110,6 +110,7 @@ pub(crate) type ReplyHistoryFull = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send
 /// next dispatched chunk instead of being shadowed by the worker's original
 /// callback.
 struct QueuedChunk {
+    graph: Option<crate::topology::InvocationScope>,
     chunk: DataChunk,
     sender_id: ActrId,
     peer_context: Option<Arc<VerifiedPeerContext>>,
@@ -199,6 +200,7 @@ impl WorkerDone {
 
 #[derive(Default)]
 struct StreamEntry {
+    topology: HashMap<ActrId, (Arc<crate::topology::Graph>, Option<String>)>,
     callback: Option<DataChunkCallback>,
     owner: Option<ActrId>,
     worker: Option<StreamWorker>,
@@ -235,6 +237,7 @@ struct RegistryInner {
 /// - Game state streams (position updates, event streams)
 /// - Log streams, sensor data streams, metrics streams
 pub(crate) struct DataChunkRegistry {
+    pub(crate) topology: Arc<crate::topology::Topology>,
     inner: Arc<RegistryInner>,
 }
 
@@ -267,6 +270,7 @@ impl DataChunkRegistry {
 
     fn build(queue_depth: usize, shutdown: CancellationToken) -> Self {
         Self {
+            topology: Arc::default(),
             inner: Arc::new(RegistryInner {
                 state: Mutex::new(RegistryState::default()),
                 shutdown,
@@ -535,6 +539,7 @@ impl DataChunkRegistry {
                 "The stream is registered to another Actr".into(),
             ));
         }
+        entry.topology.clear();
         entry.owner = owner;
         entry.callback = Some(callback);
         entry.max_chunk_bytes = max_chunk_bytes;
@@ -604,6 +609,7 @@ impl DataChunkRegistry {
                     "The stream is registered to another Actr".into(),
                 ));
             }
+            entry.topology.clear();
             entry.callback = None;
             if let Some(cancel) = entry.reply_cancel.take() {
                 cancel.cancel();
@@ -697,6 +703,16 @@ impl DataChunkRegistry {
         peer_context: Option<Arc<VerifiedPeerContext>>,
         payload_type: PayloadType,
     ) {
+        let mut chunk = chunk;
+        let Ok((graph, reply)) = crate::topology::take(&mut chunk.metadata, true) else {
+            return;
+        };
+        if peer_context
+            .as_ref()
+            .is_some_and(|peer| peer.peer_actr_id != sender_id)
+        {
+            return;
+        }
         let stream_id = self
             .inner
             .incoming_guard
@@ -706,12 +722,46 @@ impl DataChunkRegistry {
             .and_then(|guard| guard.stream_alias(&chunk.stream_id))
             .unwrap_or_else(|| chunk.stream_id.clone());
 
-        let (tx, callback, reply_cancel) =
-            match self.worker_tx(&stream_id, &sender_id, &chunk).await {
-                Some(worker) => worker,
-                None => return,
+        // Pin the first accepted association for this sender and registration.
+        // A tab switch during a multi-chunk upload must not rebind the stream.
+        let bound = self
+            .inner
+            .state
+            .lock()
+            .expect("data stream registry state poisoned")
+            .streams
+            .get(&stream_id)
+            .and_then(|entry| entry.topology.get(&sender_id).cloned());
+        let graph = if let Some((original, id)) = bound {
+            if reply != id || graph.is_none() {
+                return;
+            }
+            Some(original)
+        } else {
+            let kind = peer_context.as_ref().map(|peer| &peer.peer_actr_type);
+            let Ok(graph) = self
+                .topology
+                .receive(&sender_id, kind, graph, reply.is_some())
+            else {
+                return;
             };
+            graph
+        };
+        let (tx, callback, reply_cancel) = match self
+            .worker_tx(
+                &stream_id,
+                &sender_id,
+                &chunk,
+                graph.as_ref(),
+                reply.as_deref(),
+            )
+            .await
+        {
+            Some(worker) => worker,
+            None => return,
+        };
         let queued = QueuedChunk {
+            graph: self.topology.invocation(graph),
             chunk,
             sender_id,
             peer_context,
@@ -846,6 +896,8 @@ impl DataChunkRegistry {
         stream_id: &str,
         sender: &ActrId,
         chunk: &DataChunk,
+        graph: Option<&Arc<crate::topology::Graph>>,
+        reply: Option<&str>,
     ) -> Option<(
         mpsc::Sender<QueuedChunk>,
         DataChunkCallback,
@@ -898,6 +950,25 @@ impl DataChunkRegistry {
                 let mut should_spawn = false;
                 let wait_for = {
                     let entry = state.streams.entry(stream_id.to_string()).or_default();
+                    if let Some(graph) = graph {
+                        match entry.topology.get(sender) {
+                            Some((old, id)) if old != graph || id.as_deref() != reply => {
+                                return None;
+                            }
+                            Some(_) => {}
+                            None => {
+                                if reply
+                                    .is_some_and(|id| !self.topology.is_return(sender, id, graph))
+                                {
+                                    return None;
+                                }
+                                entry.topology.insert(
+                                    sender.clone(),
+                                    (graph.clone(), reply.map(str::to_owned)),
+                                );
+                            }
+                        }
+                    }
                     if let Some(worker) = entry.worker.as_mut() {
                         if worker.done.is_finished() {
                             entry.worker.take();
@@ -1007,7 +1078,7 @@ impl DataChunkRegistry {
                         {
                             continue;
                         }
-                        Self::run_callback(&stream_id, queued, &panic_count).await;
+                        crate::topology::INVOCATION_GRAPH.scope(queued.graph.take(), Self::run_callback(&stream_id, queued, &panic_count)).await;
                     }
                     // All senders dropped (unregister): queue drained, exit.
                     None => {

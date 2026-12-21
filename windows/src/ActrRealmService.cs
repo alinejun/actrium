@@ -137,7 +137,7 @@ internal sealed partial class ActrRealmService(
 
     public static async Task<ActrRealmService> StartAsync(
         string root, ActrRealmServicePlan plan, CancellationToken cancellation = default,
-        Action<ActrException?>? observeConnectionFailure = null)
+        Action<ActrException?>? observeConnectionFailure = null, ActrTabTopology? topology = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var loader = new ActrRealmFrontLoader(root);
@@ -164,6 +164,7 @@ internal sealed partial class ActrRealmService(
                 config, plan.Archive, plan.Front.ServiceType, membership, plan.Events, new EventRelay(events.Writer))
                 .ConfigureAwait(false);
             reference = await node.Start().ConfigureAwait(false);
+            if (topology is not null) reference.BindTabTopology(topology);
             var target = await ConnectAsync(
                 () => reference.DiscoverService(plan.Front.ServiceType),
                 peer => reference.PreparePeerRpc(peer, 5_000),

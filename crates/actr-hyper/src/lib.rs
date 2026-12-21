@@ -157,6 +157,8 @@ pub(crate) mod request_scope;
 // Context (native-only, depends on transport/wire)
 #[cfg(not(target_arch = "wasm32"))]
 pub mod context;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod topology;
 
 // Service lookup rules for opening an instance
 pub mod service_lookup;

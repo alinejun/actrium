@@ -35,6 +35,11 @@ RCT_EXTERN_METHOD(setAvailable:(NSString *)tabId active:(BOOL)active)
 
 @interface RCT_EXTERN_MODULE(RealmService, NSObject)
 
+RCT_EXTERN_METHOD(setActiveTopology:(NSString *)tabId
+                  edges:(NSString *)edges
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
 RCT_EXTERN_METHOD(call:(NSString *)tabId
                   route:(NSString *)route
                   payloadBase64:(NSString *)payloadBase64

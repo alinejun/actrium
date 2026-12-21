@@ -20,6 +20,9 @@ use tempfile::TempDir;
 #[path = "actrium_session_e2e/reply_stream.rs"]
 mod reply_stream;
 
+#[path = "actrium_session_e2e/topology.rs"]
+mod topology;
+
 const REALM: &str = "test7@example.com";
 const READ: &str = "documents.read";
 const EXPLICIT_ECHO: &str = "echo.explicit";
@@ -328,7 +331,7 @@ async fn register_node(
     server: &TestSignalingServer,
     dir: &TempDir,
     actr_type: ActrType,
-    workload: EchoWorkload,
+    workload: impl Workload,
 ) -> Node<actr_hyper::Registered> {
     register_node_with_webrtc(
         server,
@@ -345,7 +348,7 @@ async fn register_node_with_webrtc(
     dir: &TempDir,
     actr_type: ActrType,
     webrtc: actr_config::WebRtcConfig,
-    workload: EchoWorkload,
+    workload: impl Workload,
 ) -> Node<actr_hyper::Registered> {
     let hyper = Hyper::new(HyperConfig::new(
         dir.path(),
@@ -379,6 +382,13 @@ async fn start_service_node(
         EchoWorkload { reply_ready },
     )
     .await;
+    start_registered_service(registered, heartbeat_interval).await
+}
+
+async fn start_registered_service(
+    registered: Node<actr_hyper::Registered>,
+    heartbeat_interval: Duration,
+) -> (ActrRef, ActrId, InMemorySessionService) {
     let service_actr_id = registered.actr_id();
 
     let policies = ServicePolicies {

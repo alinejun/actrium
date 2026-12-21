@@ -4275,3 +4275,283 @@ async fn native_package_explicit_reply_releases_dispatch_for_final_chunk() {
         "each explicit call must emit exactly one response and TELL must emit none"
     );
 }
+
+#[tokio::test]
+async fn topology_checks_both_call_and_tell_before_dispatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = acl_inner(&dir).await;
+    let from = acl_peer(2);
+    let kind = acl_client_type();
+    for direction in [Direction::Request, Direction::Tell] {
+        for allowed in [false, true] {
+            let mut rpc = tell_envelope(&format!("hop-{direction:?}-{allowed}"));
+            rpc.direction = Some(direction as i32);
+            rpc.timeout_ms = if direction == Direction::Request {
+                1000
+            } else {
+                0
+            };
+            let mut target = node.config.actr_type().clone();
+            target.version = "2.0.0".into();
+            let edges = if allowed {
+                vec![(kind.clone(), target)]
+            } else {
+                vec![(target, kind.clone())]
+            };
+            let tab = crate::topology::TabTopology::new(edges);
+            rpc.metadata.push(actr_protocol::MetadataEntry {
+                key: "actrium.topology".into(),
+                value: serde_json::to_string(&tab.edges()).unwrap(),
+            });
+            let result = node
+                .handle_incoming(rpc, Some((&from, Some(&kind))), None, None)
+                .await;
+            if allowed {
+                assert!(matches!(result, IncomingOutcome::Replied(Ok(_))));
+            } else {
+                assert!(matches!(
+                    result,
+                    IncomingOutcome::Replied(Err(ActrError::PermissionDenied(_)))
+                ));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn topology_package_stream_host_abi_carries_first_chunk_graph_across_runner_queue() {
+    use crate::topology::{TabTopology, Topology, stamp, take};
+    use actr_framework::{Dest, guest::dynclib_abi::dest_to_v1};
+    use actr_protocol::{DataChunk, PayloadType};
+
+    let transport = Arc::new(HostTransport::new());
+    let lane = transport
+        .get_lane(PayloadType::RpcReliable, None)
+        .await
+        .unwrap();
+    let mut registration = runtime_context_with_host_transport(acl_peer(2), transport);
+    let registry = registration.data_chunk_registry_for_test();
+    let a = acl_client_type();
+    let b = ActrType {
+        name: "Middle".into(),
+        ..a.clone()
+    };
+    let c = ActrType {
+        name: "Sink".into(),
+        ..a.clone()
+    };
+    let peers = PeerTypes::default();
+    peers.record(acl_peer(1), a.clone());
+    registry.topology.init(&b, peers);
+    let sink = Topology::default();
+    sink.init(&c, PeerTypes::default());
+    let full = TabTopology::new(vec![(a.clone(), b.clone()), (b.clone(), c)]);
+    let restricted = TabTopology::new(vec![(a.clone(), b.clone())]);
+    let graph = |tab: &TabTopology| serde_json::from_value(serde_json::json!(tab.edges())).unwrap();
+    registration.topology = Some(Arc::new(graph(&full)));
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    for stream in ["upload", "pinned", "standalone"] {
+        let registration = registration.clone();
+        let tx = tx.clone();
+        registry.register(
+            stream.into(),
+            Arc::new(move |_, _| {
+                tx.send(stream_callback_host_abi(&registration)).unwrap();
+                Box::pin(async { Ok(()) })
+            }),
+        );
+    }
+
+    let send_tell_and_take_graph = |host: crate::workload::HostAbiFn| {
+        let lane = lane.clone();
+        async move {
+            let tell = HostTellV1 {
+                dest: dest_to_v1(&Dest::Peer(acl_peer(3))),
+                route_key: "example.Notify".into(),
+                payload_type: PayloadType::RpcReliable as i32,
+                ..Default::default()
+            };
+            assert!(matches!(
+                host(HostOperation::Tell(tell)).await,
+                HostOperationResult::Done
+            ));
+            let mut sent = lane.recv_envelope().await.unwrap();
+            let (forwarded, _) = take(&mut sent.metadata, false).unwrap();
+            forwarded
+        }
+    };
+
+    // 1. First chunk arrives after removing B -> C. Re-enabling the edge
+    // later must not expand the graph of the already active stream.
+    for (sequence, tab) in [(1, &restricted), (2, &full)] {
+        let mut chunk = DataChunk {
+            stream_id: "upload".into(),
+            sequence,
+            ..Default::default()
+        };
+        stamp(&mut chunk.metadata, Some(&graph(tab)), None);
+        registry
+            .dispatch_with_context(chunk, acl_peer(1), None, PayloadType::StreamReliable)
+            .await;
+        // Execute on this task, outside the registry worker's task-local scope.
+        let host = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let forwarded = send_tell_and_take_graph(host).await;
+        assert_eq!(forwarded, Some(graph(&restricted)));
+        assert!(
+            sink.receive(&acl_peer(2), Some(&b), forwarded, false)
+                .is_err()
+        );
+    }
+
+    // 2. A stream already pinned under full before deselecting B -> C keeps
+    // its original graph across the switch.
+    for (sequence, tab) in [(1, &full), (2, &restricted)] {
+        let mut chunk = DataChunk {
+            stream_id: "pinned".into(),
+            sequence,
+            ..Default::default()
+        };
+        stamp(&mut chunk.metadata, Some(&graph(tab)), None);
+        registry
+            .dispatch_with_context(chunk, acl_peer(1), None, PayloadType::StreamReliable)
+            .await;
+        let host = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let forwarded = send_tell_and_take_graph(host).await;
+        assert_eq!(forwarded, Some(graph(&full)));
+        assert!(
+            sink.receive(&acl_peer(2), Some(&b), forwarded, false)
+                .is_ok()
+        );
+    }
+
+    // 3. A standalone chunk (no graph) must not inherit the registration-time graph.
+    let standalone_chunk = DataChunk {
+        stream_id: "standalone".into(),
+        sequence: 1,
+        ..Default::default()
+    };
+    registry
+        .dispatch_with_context(
+            standalone_chunk,
+            acl_peer(9),
+            None,
+            PayloadType::StreamReliable,
+        )
+        .await;
+    let host = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let forwarded = send_tell_and_take_graph(host).await;
+    assert_eq!(forwarded, None);
+
+    registry.shutdown().await;
+}
+
+#[cfg(all(feature = "wasm-engine", actr_wasm_fixture_available))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn topology_wasm_stream_callback_carries_pinned_graph_across_runner_queue() {
+    use crate::topology::{TabTopology, Topology, stamp, take};
+    use actr_protocol::{DataChunk, PayloadType, RpcEnvelope};
+
+    let wasm_host = crate::wasm::WasmHost::compile(include_bytes!(env!("ACTR_WASM_FIXTURE")))
+        .expect("compile wasm fixture");
+    let a = acl_client_type();
+    let b = ActrType {
+        name: "Middle".into(),
+        ..a.clone()
+    };
+    let c = ActrType {
+        name: "Sink".into(),
+        ..a.clone()
+    };
+    let full = TabTopology::new(vec![(a.clone(), b.clone()), (b.clone(), c.clone())]);
+    let restricted = TabTopology::new(vec![(a.clone(), b.clone())]);
+    let graph = |tab: &TabTopology| serde_json::from_value(serde_json::json!(tab.edges())).unwrap();
+
+    // Case 1: Register under full, deselect B -> C before chunk 1 -> B -> C denied,
+    //         and switching back to full before chunk 2 keeps the pinned restricted graph.
+    // Case 2: Register under full, pin chunk 1 under full -> B -> C allowed,
+    //         and deselecting B -> C before chunk 2 keeps the pinned full graph.
+    let cases = [(&restricted, &full, false), (&full, &restricted, true)];
+
+    for (first_tab, second_tab, expect_b_to_c_allowed) in cases {
+        let transport = Arc::new(HostTransport::new());
+        let lane = transport
+            .get_lane(PayloadType::RpcReliable, None)
+            .await
+            .unwrap();
+        let mut registration = runtime_context_with_host_transport(acl_peer(2), transport.clone());
+        let registry = registration.data_chunk_registry_for_test();
+        let peers = PeerTypes::default();
+        peers.record(acl_peer(1), a.clone());
+        registry.topology.init(&b, peers);
+        let sink = Topology::default();
+        sink.init(&c, PeerTypes::default());
+
+        registration.topology = Some(Arc::new(graph(&full)));
+        let workload = wasm_host.instantiate(None).await.expect("instantiate wasm");
+        let runner = Arc::new(crate::executor::spawn_runner(Workload::Wasm(workload)));
+        let reg_host_abi = lifecycle_host_abi(registration.clone(), runner.clone());
+        let reg_envelope = RpcEnvelope {
+            route_key: "test/register-stream-context".into(),
+            request_id: "register-stream".into(),
+            direction: Some(Direction::Request as i32),
+            timeout_ms: 5_000,
+            payload: Some(Bytes::new()),
+            ..Default::default()
+        };
+        let reg_invocation = crate::workload::InvocationContext {
+            self_id: acl_peer(2),
+            caller_id: Some(acl_peer(1)),
+            request_id: "register-stream".into(),
+        };
+        runner
+            .dispatch_envelope(
+                reg_envelope,
+                registration.clone(),
+                reg_invocation,
+                &reg_host_abi,
+            )
+            .await
+            .expect("wasm guest should register stream via host_operation_handler");
+
+        for (sequence, chunk_tab) in [(1, first_tab), (2, second_tab)] {
+            let mut chunk = DataChunk {
+                stream_id: "test/captured-context-stream".into(),
+                sequence,
+                ..Default::default()
+            };
+            stamp(&mut chunk.metadata, Some(&graph(chunk_tab)), None);
+            registry
+                .dispatch_with_context(chunk, acl_peer(1), None, PayloadType::StreamReliable)
+                .await;
+
+            // The WASM guest callback runs in the separate ActrHandle runner task
+            // and issues call_raw("test/stream-callback") using its captured context.
+            let mut sent = tokio::time::timeout(Duration::from_secs(5), lane.recv_envelope())
+                .await
+                .expect("timed out waiting for WASM stream callback outbound call")
+                .expect("outbound envelope");
+            assert_eq!(sent.route_key, "test/stream-callback");
+            let (forwarded, _) = take(&mut sent.metadata, false).unwrap();
+            transport
+                .complete_response(&sent.request_id, Bytes::new())
+                .await
+                .expect("complete outbound call");
+
+            assert_eq!(forwarded, Some(graph(first_tab)));
+            let admitted = sink.receive(&acl_peer(2), Some(&b), forwarded, false);
+            assert_eq!(admitted.is_ok(), expect_b_to_c_allowed, "{admitted:?}");
+        }
+
+        registry.shutdown().await;
+        runner.abort_and_join().await;
+    }
+}

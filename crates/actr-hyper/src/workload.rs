@@ -220,6 +220,20 @@ pub(crate) trait LinkedWorkloadHandle: Send + Sync + 'static {
     }
 }
 
+/// Both serial and interleaved runners must scope each dispatch individually.
+pub(crate) async fn dispatch_linked(
+    handle: &dyn LinkedWorkloadHandle,
+    envelope: RpcEnvelope,
+    ctx: RuntimeContext,
+) -> ActrResult<Bytes> {
+    crate::topology::INVOCATION_GRAPH
+        .scope(
+            ctx.invocation_graph(),
+            handle.dispatch(envelope, Arc::new(ctx)),
+        )
+        .await
+}
+
 /// Generic bridge from a user-defined [`actr_framework::Workload`] (with
 /// its associated [`MessageDispatcher`]) to the object-safe
 /// [`LinkedWorkloadHandle`] stored on the node.
@@ -786,7 +800,7 @@ impl Workload {
             // boundary normalization for direct internal callers as well.
             normalize_legacy_route_key(&mut envelope.route_key);
             match self {
-                Workload::Linked(handle) => handle.dispatch(envelope, Arc::new(ctx)).await,
+                Workload::Linked(handle) => dispatch_linked(handle.as_ref(), envelope, ctx).await,
                 #[cfg(all(
                     feature = "oci-engine",
                     target_os = "linux",

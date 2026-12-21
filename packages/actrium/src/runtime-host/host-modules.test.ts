@@ -22,6 +22,7 @@ function createTestHostModules(options?: {
   onCapabilityRevoked?: (capability: FrontCapability, listener: () => void) => () => void;
   trackServiceEventSubscription?: (cleanup: () => void) => () => void;
   writeClipboardText?: (text: string) => Promise<void>;
+  setActiveTopology?: Parameters<typeof createHostModules>[0]['setActiveTopology'];
   setTabTitle?: (title: string) => void;
   openFilePreview?: (fileId: string, reference?: boolean, name?: string) => Promise<void>;
   releaseCachedFile?: (id: string, reference?: boolean) => Promise<void>;
@@ -42,6 +43,7 @@ function createTestHostModules(options?: {
     trackServiceEventSubscription: options?.trackServiceEventSubscription,
     writeClipboardText: options?.writeClipboardText ?? (async () => {}),
     setTabTitle: options?.setTabTitle,
+    setActiveTopology: options?.setActiveTopology,
     openFilePreview: options?.openFilePreview,
     releaseCachedFile: options?.releaseCachedFile,
     pickFiles: options?.pickFiles,
@@ -675,6 +677,16 @@ describe('host:clipboard implementation', () => {
 });
 
 describe('host:tab implementation', () => {
+  test('topology selection is authorized before forwarding directed edges to this tab', async () => {
+    const calls: unknown[] = [];
+    const host = createTestHostModules({
+      authorizeCapability: async name => { calls.push(name); },
+      setActiveTopology: async edges => { calls.push(edges); },
+    })['host:tab'];
+    await host.setActiveTopology({ edges: [['example.com/A', 'example.com/B']] });
+    expect(calls).toEqual(['host:tab.setActiveTopology', [['example.com/A', 'example.com/B']]]);
+  });
+
   test('updates the tab title through the host adapter', async () => {
     let title = '';
     const hostModules = createTestHostModules({

@@ -1036,7 +1036,7 @@ async fn run_loop_interleaved(
                         let _ = (&invocation, &host_abi);
                         let handle = handle.clone();
                         inflight.push(Box::pin(async move {
-                            let fut = handle.dispatch(envelope, Arc::new(ctx));
+                            let fut = crate::workload::dispatch_linked(handle.as_ref(), envelope, ctx);
                             // Instrument the guest call so it stays a child of the
                             // caller's span, then (optionally) arm the deadline
                             // around the instrumented future.

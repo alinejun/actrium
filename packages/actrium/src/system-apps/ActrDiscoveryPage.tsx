@@ -19,7 +19,8 @@ export type RealmDiscoveryBridge = {
   subscribeToProgress?: (listener: (event: DiscoveryProgressEvent) => void) => { remove(): void };
 } & AssuranceBridge;
 
-export type DiscoveryProgressEvent = { requestId: number; update: DiscoveryProgress };
+export type DiscoveryProgressEvent = { requestId: number; update: DiscoveryProgress }
+  | { topologyChanged: string };
 
 type DiscoveryProgress =
   | { kind: 'profile'; snapshot: DiscoverySnapshot }
@@ -101,6 +102,13 @@ function useDiscoveryContent(
     }
     const requestId = ++nextDiscoveryRequestId;
     const onProgress = (event: DiscoveryProgressEvent) => {
+      if ('topologyChanged' in event) {
+        if (active && event.topologyChanged === source?.bindingId) {
+          setState({ status: 'loading' });
+          setRefresh(n => n + 1);
+        }
+        return;
+      }
       if (active && event.requestId === requestId) {
         setState(current => applyDiscoveryProgress(current, event.update));
       }

@@ -9,6 +9,9 @@ internal sealed partial class ActrTabService(string root, DiscoveredRealm realm,
     Func<string, byte[], long, CancellationToken, Task<IActrRealmUpload>>? openUpload = null) : IAsyncDisposable, IActrDiscoverySource
 {
     private readonly object gate = new();
+    private readonly Lazy<ActrTabTopology> topology = new(() => new ActrTabTopology(
+        JsonSerializer.Serialize(ActrDiscoveryGraph.FromProfile(realm.Profile).Packages, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+    public event Action? TopologyChanged;
     private readonly CancellationTokenSource lifetime = new();
     private readonly ConcurrentDictionary<string, IActrRealmUpload> uploads = new();
     private ServiceStartup? session;
@@ -21,6 +24,17 @@ internal sealed partial class ActrTabService(string root, DiscoveredRealm realm,
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
         if (method is "service.stream.register" or "service.events.subscribe" or "service.events.unsubscribe")
             return await HandleSubscriptionAsync(method, payload, linked.Token).ConfigureAwait(false);
+        if (method == "service.topology")
+        {
+            linked.Token.ThrowIfCancellationRequested();
+            RequireCurrentTrust();
+            if (!front.Launch.Declares("host:tab.setActiveTopology") && !front.Launch.Declares("host:tab"))
+                throw new InvalidDataException("The Front cannot select a topology.");
+            topology.Value.SetActiveTopology(payload.GetProperty("edges").GetString()
+                ?? throw new InvalidDataException("Missing topology edges."));
+            TopologyChanged?.Invoke();
+            return null;
+        }
         if (method == "service.upload")
             return await HandleUploadAsync(payload, references, linked.Token).ConfigureAwait(false);
         if (method != "service.call")
@@ -138,7 +152,7 @@ internal sealed partial class ActrTabService(string root, DiscoveredRealm realm,
         var plan = await ActrRealmService.ReadPlanAsync(realm, front, cancellation).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The signed Front does not declare a Service.");
         declaredEvents = plan.Events.ToHashSet(StringComparer.Ordinal);
-        return await ActrRealmService.StartAsync(root, plan, cancellation, observe).ConfigureAwait(false);
+        return await ActrRealmService.StartAsync(root, plan, cancellation, observe, topology.Value).ConfigureAwait(false);
     }
 
     private static string Route(JsonElement payload) =>
@@ -177,6 +191,7 @@ internal sealed partial class ActrTabService(string root, DiscoveredRealm realm,
         }
         finally
         {
+            if (topology.IsValueCreated) topology.Value.Dispose();
             lifetime.Dispose();
         }
     }

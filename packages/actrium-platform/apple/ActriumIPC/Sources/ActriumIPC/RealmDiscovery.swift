@@ -1,6 +1,7 @@
 import Foundation
 
 public struct RealmDiscoveryRequest: Codable, Sendable {
+    public static let topologyEvent = "com.actrium.realmDiscovery.topologyChanged"
     public static let requestEvent = "com.actrium.realmDiscovery.request"
     public static let responseEvent = "com.actrium.realmDiscovery.response"
     public static let timeout: TimeInterval = 30
@@ -59,6 +60,7 @@ public struct RealmDiscoverySnapshot: Codable, Equatable, Sendable {
     public let frontPackage: String
     public let primaryPackage: String
     public let packages: [RealmDiscoveryPackage]
+    public let activeEdges: [[String]]?
     public let connection: RealmDiscoveryConnection?
     public let instances: [RealmDiscoveryInstances]
     public let discoveryId: UUID?
@@ -66,13 +68,14 @@ public struct RealmDiscoverySnapshot: Codable, Equatable, Sendable {
     public init(
         realm: String, frontPackage: String, primaryPackage: String, packages: [RealmDiscoveryPackage],
         connection: RealmDiscoveryConnection? = nil, instances: [RealmDiscoveryInstances] = [],
-        discoveryId: UUID? = nil, app: RealmDiscoveryApp? = nil
+        discoveryId: UUID? = nil, app: RealmDiscoveryApp? = nil, activeEdges: [[String]]? = nil
     ) {
         self.app = app
         self.realm = realm
         self.frontPackage = frontPackage
         self.primaryPackage = primaryPackage
         self.packages = packages
+        self.activeEdges = activeEdges
         self.connection = connection
         self.instances = instances
         self.discoveryId = discoveryId

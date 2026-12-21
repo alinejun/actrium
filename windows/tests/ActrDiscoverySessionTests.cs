@@ -14,10 +14,15 @@ internal static class ActrDiscoverySessionTests
         var tabs = new List<ActrDiscoverySourceTab> { new(tab, "Test Realm", source) };
         var session = new ActrDiscoverySession(page, new SynchronizationContext(), () => open, () => tabs);
         var progress = new List<JsonElement>();
+        var changed = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task Publish(string kind, object value)
         {
             Equal("realmDiscoveryProgress", kind);
-            progress.Add(JsonSerializer.SerializeToElement(value, Json));
+            var message = JsonSerializer.SerializeToElement(value, Json);
+            if (message.TryGetProperty("topologyChanged", out var binding))
+                changed.TrySetResult(binding.GetGuid());
+            else
+                progress.Add(message);
             return Task.CompletedTask;
         }
         async Task<JsonElement> Send(string operation, object payload) => JsonSerializer.SerializeToElement(
@@ -37,6 +42,8 @@ internal static class ActrDiscoverySessionTests
         Equal("worker", graph.GetProperty("packages")[1].GetProperty("dependencies")[0].GetProperty("targetPackage").GetString());
         Equal(2, graph.GetProperty("instances")[0].GetProperty("actrIds").GetArrayLength());
         Equal(41, progress.Single().GetProperty("requestId").GetInt32());
+        source.SelectTopology();
+        Equal(source.BindingId, await changed.Task.WaitAsync(TimeSpan.FromSeconds(2)));
         var discoveryId = graph.GetProperty("discoveryId").GetGuid();
         var scope = new { tabId = page, sourceTabId = tab, sourceBindingId = source.BindingId, discoveryId };
         var review = await Send("discovery.assurance", scope);
@@ -111,6 +118,8 @@ internal static class ActrDiscoverySessionTests
 
     private sealed class Source : IActrDiscoverySource
     {
+        public event Action? TopologyChanged;
+        public void SelectTopology() => TopologyChanged?.Invoke();
         public Guid BindingId { get; } = Guid.NewGuid();
         public string RealmName => "test@realm.example";
         public int DetailCalls { get; private set; }

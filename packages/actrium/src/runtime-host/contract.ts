@@ -611,6 +611,18 @@ export const contract = defineKeelContract({
       }),
     },
     'host:tab': {
+      setActiveTopology: rpc<{ edges: [string, string][] }, void>({
+        schema: {
+          parseInput(value) {
+            const { edges } = asObject(value, 'tab.setActiveTopology input');
+            if (!Array.isArray(edges) || !edges.every(pair => Array.isArray(pair) && pair.length === 2
+              && pair.every(type => typeof type === 'string' && /^[^/@\s]+\/[^/@\s]+$/.test(type)))) {
+              throw new Error('Expected directed pairs of publisher/name');
+            }
+            return { edges: edges as [string, string][] };
+          },
+        },
+      }),
       setTitle: rpc<TabSetTitleInput, void>({
         schema: {
           parseInput: (value) => {

@@ -733,3 +733,129 @@ async fn cancelled_call_after_local_consumption_is_not_retryable() {
         Err(crate::transport::NetworkError::InvalidArgument(_))
     ));
 }
+
+#[tokio::test]
+async fn topology_root_uses_current_selection_but_nested_tell_keeps_the_request_graph() {
+    let transport = Arc::new(HostTransport::new());
+    let front = runtime_context_with_host_transport(ActrId::default(), transport.clone());
+    let lane = transport
+        .get_lane(PayloadType::RpcReliable, None)
+        .await
+        .unwrap();
+    let a = actr_type("example.com", "A", "1");
+    let b = actr_type("example.com", "B", "1");
+    let c = actr_type("example.com", "C", "1");
+    let tab = Arc::new(crate::topology::TabTopology::new(vec![
+        (a.clone(), b.clone()),
+        (b.clone(), c),
+    ]));
+    let registry = &front.data_chunk_registry.topology;
+    assert!(registry.tab.set(tab.clone()).is_ok());
+    let mut nested = front.clone();
+    nested.topology = registry.current();
+    tab.select(vec![("example.com/A".into(), "example.com/B".into())])
+        .unwrap();
+    for (ctx, count) in [(&front, 1), (&nested, 2)] {
+        ctx.tell_raw(
+            &Dest::Peer(ActrId {
+                serial_number: 2,
+                ..Default::default()
+            }),
+            "example.Rpc.Notify".into(),
+            PayloadType::RpcReliable,
+            Bytes::new(),
+        )
+        .await
+        .unwrap();
+        let mut sent = lane.recv_envelope().await.unwrap();
+        let (graph, reply) = crate::topology::take(&mut sent.metadata, false).unwrap();
+        assert!(reply.is_none());
+        assert_eq!(
+            serde_json::to_value(graph)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            count
+        );
+    }
+
+    // Inside a pinned stream/invocation scope, Dest::Workload must inherit the
+    // active scoped graph rather than falling back to a registration-time ctx.
+    let scoped = registry.invocation(registry.current());
+    crate::topology::INVOCATION_GRAPH
+        .scope(scoped, async {
+            nested
+                .tell_raw(
+                    &Dest::Workload,
+                    "example.Rpc.Local".into(),
+                    PayloadType::RpcReliable,
+                    Bytes::new(),
+                )
+                .await
+                .unwrap();
+        })
+        .await;
+    let mut sent = lane.recv_envelope().await.unwrap();
+    let (graph, _) = crate::topology::take(&mut sent.metadata, false).unwrap();
+    assert_eq!(
+        serde_json::to_value(graph)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Explicit context binding survives tokio::spawn (outside INVOCATION_GRAPH)
+    // and never leaks to a different node's Topology.
+    let same_topology = front.data_chunk_registry.topology.clone();
+    let other_topology = Arc::new(crate::topology::Topology::default());
+    let expected = nested.topology.clone();
+    let spawned = nested.clone();
+    tokio::spawn(async move {
+        assert_eq!(spawned.session_graph_for(&same_topology).unwrap(), expected);
+        assert_eq!(spawned.session_graph_for(&other_topology).unwrap(), None);
+    })
+    .await
+    .unwrap();
+
+    // On a topology-constrained service node (no bound tab), a bootstrap context
+    // without an originating caller fails closed, while an inbound standalone
+    // peer request context (caller_id = Some) keeps standalone semantics.
+    let service_ctx =
+        runtime_context_with_host_transport(ActrId::default(), Arc::new(HostTransport::new()));
+    let service_topology = service_ctx.data_chunk_registry.topology.clone();
+    service_topology.init(&b, crate::lifecycle::node::PeerTypes::default());
+    let incoming_graph = serde_json::from_value(serde_json::json!(tab.edges())).unwrap();
+    service_topology
+        .receive(
+            &ActrId {
+                serial_number: 1,
+                ..Default::default()
+            },
+            Some(&a),
+            Some(incoming_graph),
+            false,
+        )
+        .unwrap();
+    assert!(matches!(
+        service_ctx.session_graph_for(&service_topology),
+        Err(ActrError::PermissionDenied(_))
+    ));
+    assert!(matches!(
+        nested.session_graph_for(&service_topology),
+        Err(ActrError::PermissionDenied(_))
+    ));
+    let mut standalone_inbound = service_ctx.clone();
+    standalone_inbound.caller_id = Some(ActrId {
+        serial_number: 9,
+        ..Default::default()
+    });
+    assert_eq!(
+        standalone_inbound
+            .session_graph_for(&service_topology)
+            .unwrap(),
+        None
+    );
+}

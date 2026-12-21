@@ -3,7 +3,7 @@
   "host_catalogs": [
     {
       "workload_profile": "keel.guest/1",
-      "catalog_digest": "71d6b02ab307e782061d9c5e866ad6b2d5aeda58da6bf6ff78a4a6d795372f94",
+      "catalog_digest": "ff6b17083c9530da5dcfc242d935064563972e0271009603e354d7054d3eb3db",
       "capability_classes": {
         "host:assets.read": "UNIMPLEMENTED_HOST_CAPABILITY",
         "host:camera.capturePhoto": "UNIMPLEMENTED_HOST_CAPABILITY",
@@ -34,6 +34,7 @@
         "host:speech.onStateChange": "NO_EGRESS",
         "host:speech.recognize": "POSSIBLE_EGRESS",
         "host:speech.stop": "NO_EGRESS",
+        "host:tab.setActiveTopology": "NO_EGRESS",
         "host:tab.setTitle": "POSSIBLE_EGRESS",
         "host:tts.speak": "POSSIBLE_EGRESS",
         "host:tts.stop": "NO_EGRESS",
@@ -45,7 +46,7 @@
     },
     {
       "workload_profile": "keel.guest/1",
-      "catalog_digest": "d18caf202677947db7f6d6840d3952c3b6737fe5e68cd3c90c759273b7093238",
+      "catalog_digest": "0f8ed7873f55d6642ac09c01aaf0c92f138c7e6ad5a5972fe5301c1f88ea9478",
       "capability_classes": {
         "host:assets.read": "UNIMPLEMENTED_HOST_CAPABILITY",
         "host:camera.capturePhoto": "UNIMPLEMENTED_HOST_CAPABILITY",
@@ -76,6 +77,7 @@
         "host:speech.onStateChange": "UNIMPLEMENTED_HOST_CAPABILITY",
         "host:speech.recognize": "UNIMPLEMENTED_HOST_CAPABILITY",
         "host:speech.stop": "UNIMPLEMENTED_HOST_CAPABILITY",
+        "host:tab.setActiveTopology": "NO_EGRESS",
         "host:tab.setTitle": "POSSIBLE_EGRESS",
         "host:tts.speak": "UNIMPLEMENTED_HOST_CAPABILITY",
         "host:tts.stop": "UNIMPLEMENTED_HOST_CAPABILITY",

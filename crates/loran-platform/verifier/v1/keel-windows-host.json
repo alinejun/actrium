@@ -31,6 +31,7 @@
       "host:speech.onStateChange": false,
       "host:speech.recognize": false,
       "host:speech.stop": false,
+      "host:tab.setActiveTopology": true,
       "host:tab.setTitle": true,
       "host:tts.speak": false,
       "host:tts.stop": false,
@@ -126,6 +127,7 @@
         "system:diagnostics.view"
       ],
       "host:tab": [
+        "host:tab.setActiveTopology",
         "host:tab.setTitle"
       ],
       "host:tts": [

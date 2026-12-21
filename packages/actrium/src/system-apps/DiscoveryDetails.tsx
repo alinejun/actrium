@@ -108,7 +108,7 @@ function Contents(props: Props) {
     <Text style={styles.label}>Local summary of verified node results</Text>
     <Verdict health={summary.health} />
     <Text style={styles.text}>
-      {summary.coveredPackages}/{packages.length} packages covered · {summary.currentConclusions}/{summary.totalInstances} instances with signed conclusions
+      {summary.coveredPackages}/{summary.totalPackages} packages covered · {summary.currentConclusions}/{summary.totalInstances} instances with signed conclusions
     </Text>
     {summary.uncontrolled.map(({ id, packageReference }) => (
       <Pressable key={id} accessibilityRole="button"
@@ -143,6 +143,7 @@ function Contents(props: Props) {
     const connected = selection.source === snapshot.frontPackage && selection.target === snapshot.primaryPackage;
     return <>
       <Field label="Packages" value={selection.source + ' → ' + selection.target} />
+      <Field label="Topology" value={source?.active && (source.activeTargets?.has(selection.target) ?? true) ? 'Active' : 'Inactive'} />
       <Field label="Declared dependencies" value={aliases?.join(', ')} />
       {connected && connection ? <>
         <Field label="Authenticated channel" value={connection.kind === 'rpc' ? 'RPC' : 'Attach'} />
@@ -193,6 +194,7 @@ function Contents(props: Props) {
     <Field label="Role" value={item.role ?? 'Service'} />
     <Field label="Actr type" value={item.actrType} />
     <Field label="ActrId" value={instance?.id} />
+    <Field label="Topology" value={item.active ? 'Active' : 'Inactive'} />
     <Field label="Discovery" value={instance ? (instance.connected ? 'Authenticated endpoint' : 'Discovered by type')
       : item.instances.length ? undefined : missing} />
     <Field label="Lookup" value={item.lookup?.limitReached ? 'Instance lookup limit reached' :

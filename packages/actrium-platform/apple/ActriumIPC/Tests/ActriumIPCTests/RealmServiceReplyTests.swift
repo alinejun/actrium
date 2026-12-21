@@ -3,6 +3,18 @@ import XCTest
 @testable import ActriumIPC
 
 final class RealmServiceReplyTests: XCTestCase {
+    func testTopologySwitchPreservesEmptySelectionAcrossDeadlineAndIPC() throws {
+        let change = RealmServiceCall(id: UUID(), route: "", payload: Data(), timeoutMs: 5_000, topologyEdges: "[]")
+        let data = try JSONEncoder().encode(change.withExecutionDeadline(.now() + .seconds(5)))
+        XCTAssertEqual(try JSONDecoder().decode(RealmServiceCall.self, from: data).topologyEdges, "[]")
+        let graph = RealmDiscoverySnapshot(
+            realm: "demo@example.com", frontPackage: "a", primaryPackage: "b", packages: [],
+            activeEdges: [["example.com/A", "example.com/B"]]
+        )
+        let snapshot = try JSONDecoder().decode(RealmDiscoverySnapshot.self, from: JSONEncoder().encode(graph))
+        XCTAssertEqual(snapshot.activeEdges, graph.activeEdges)
+    }
+
     func testDiscoverySnapshotPreservesPublicAppFieldsAndSupportsOlderSnapshots() throws {
         let app = RealmDiscoveryApp(
             displayName: "Sample", providerId: "example.test", profileSequence: "9007199254740993",

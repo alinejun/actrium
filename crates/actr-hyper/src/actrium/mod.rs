@@ -49,7 +49,7 @@ pub mod policies;
 pub mod service;
 
 pub use manifest::{FrontSessionMetadata, front_session_metadata};
-pub use peer::{ActriumAttachParams, ActriumPeerSession};
+pub use peer::{ActriumAttachParams, ActriumPeerSession, ScopedActriumPeerSession};
 pub use policies::allow_all_service_policies;
 pub use service::{ActriumServiceGuard, ActriumServiceRegistry};
 

@@ -99,6 +99,17 @@ impl Clone for ActrRef {
 }
 
 impl ActrRef {
+    /// Attach one Front tab's topology to this node, including its future sessions.
+    pub fn bind_tab_topology(&self, tab: Arc<crate::topology::TabTopology>) -> ActrResult<()> {
+        self.shared
+            .bootstrap_ctx_builder
+            .data_chunk_registry
+            .topology
+            .tab
+            .set(tab)
+            .map_err(|_| ActrError::InvalidArgument("Front topology already bound".into()))
+    }
+
     /// Get Actr ID (cloned from the current session snapshot when
     /// `SessionState` is available, otherwise from the stored field).
     ///

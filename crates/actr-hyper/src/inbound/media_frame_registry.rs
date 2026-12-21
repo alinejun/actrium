@@ -44,6 +44,7 @@ pub type MediaTrackCallback =
 /// - Audio/video recording
 /// - Media transcoding
 pub struct MediaFrameRegistry {
+    pub(crate) topology: Arc<crate::topology::Topology>,
     /// Concurrent mapping of track_id → callback function
     callbacks: DashMap<String, MediaTrackCallback>,
 }
@@ -57,6 +58,7 @@ impl Default for MediaFrameRegistry {
 impl MediaFrameRegistry {
     pub fn new() -> Self {
         Self {
+            topology: Arc::default(),
             callbacks: DashMap::new(),
         }
     }
@@ -106,12 +108,27 @@ impl MediaFrameRegistry {
     /// - Latency: ~1-2micros dispatch time (excluding callback execution)
     /// - Concurrent execution, doesn't block other tracks
     pub async fn dispatch(&self, track_id: &str, sample: MediaSample, sender_id: ActrId) {
+        self.dispatch_with_topology(track_id, sample, sender_id, None)
+            .await;
+    }
+
+    pub(crate) async fn dispatch_with_topology(
+        &self,
+        track_id: &str,
+        sample: MediaSample,
+        sender_id: ActrId,
+        graph: Option<Arc<crate::topology::Graph>>,
+    ) {
         let start = std::time::Instant::now();
 
         if let Some(callback) = self.callbacks.get(track_id) {
             let callback = callback.clone();
+            let graph = self.topology.invocation(graph);
             tokio::spawn(async move {
-                if let Err(e) = callback(sample, sender_id).await {
+                if let Err(e) = crate::topology::INVOCATION_GRAPH
+                    .scope(graph, async { callback(sample, sender_id).await })
+                    .await
+                {
                     tracing::error!("❌ MediaTrack callback error: {:?}", e);
                 }
             });
